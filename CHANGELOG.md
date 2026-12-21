@@ -31,6 +31,17 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Let an officer accept an approval that leaves out minor §5.1 items. The desk had refused its own proposal.
 - Answer questions about the line the officer names, not only the largest deduction.
 
+**Fourth exam, sealed until the code was frozen.** It scored 43 of 60 on first attempt, with 35 of 36 on claims in the organizer's style and 8 of 24 on new hospital designs. It found one unsafe approval and eight false fraud flags.
+
+- Deny cosmetic care under §5.2 however it is worded. One cosmetic nose operation had been proposed for payment.
+- Never flag an abbreviated name such as "Kr." for Kumar, or an age read as 173 or 1.
+- Read gross and net columns, day-wise bills, section subtotals, `21-Nov-26` dates and "Page | of 2".
+- Accept several room stays when each is within its limit.
+- Find a bill table by its arithmetic. A column that adds up to the printed total is the bill.
+- Keep a claim alive when one page breaks or a link is dead, and stop a claim that keeps crashing the service.
+- Remove the model's opinion on the diagnosis. It was wrong on 19 of 40.
+- Give officers named logins, India time, lakh grouping, plain reasons and a link to the earlier claim behind a duplicate.
+
 ## M7 · Pending
 
 The Scale portal announces a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

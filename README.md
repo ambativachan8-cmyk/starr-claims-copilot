@@ -19,7 +19,7 @@ python -m venv .venv
 
 Set environment values from [.env.example](.env.example) before starting. Use private environment injection on synced machines. Use the organizer's SOAP_USER and SOAP_PASSWORD for sandbox lookups. Missing membership or policy wording sends the proposal to review. Put Tesseract on PATH, at the standard Windows installation path, or set TESSERACT to the executable.
 
-**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. A nonlocal request cannot open the desk without configured credentials. A public judge experience and safe test account still need verification before release. Never use real patient data.
+**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. A nonlocal request cannot open the desk without configured credentials. A public judge experience and safe test account still need verification before release. Never use real patient data.
 
 For this Windows workspace, `.\.venv\Scripts\python -m scripts.local` runs a separate loopback-only configuration. It reads sandbox access from the pack README into process memory, sets local storage under %LOCALAPPDATA%/StarrReview, permits only the local fixture server in addition to normal HTTPS, and disables all decision pushes. Run one server at a time. The model is a separate process.
 
@@ -31,14 +31,9 @@ Use [llama.cpp](https://github.com/ggml-org/llama.cpp) (tested Windows CPU build
 llama-server -m local.gguf --host 127.0.0.1 --port 8091 -c 2048 -t 4 -np 1 --no-webui
 ```
 
-Set LLM_ENABLED=true for the app and evaluator. The reader answers two bounded questions by picking from a fixed list.
+Set LLM_ENABLED=true for the app and evaluator. The reader answers one bounded question by picking from a fixed list. Which policy treatment fits an expense that no rule recognises? The answer prices a provisional line, and the claim always goes to an officer.
 
-| Question | Effect | Limit |
-|---|---|---|
-| Which policy treatment fits an expense no rule recognises? | Prices a provisional line | The claim always goes to an officer |
-| Which waiting-period clause fits the diagnosis? | Shown beside the rule as a second opinion | The rule decides |
-
-The quotation always comes from the policy PDF. Expense names and diagnosis words reach the model. Patient identity does not. If the reader is down, the rules carry on alone.
+The quotation always comes from the policy PDF. Only the expense name reaches the model, never patient identity. If the reader is down, the rules carry on alone.
 
 ## Exercise the contract
 
@@ -58,6 +53,8 @@ The example URL illustrates shape only. The body returned is `{"status_url":"...
 # Native process environment must contain the SOAP credentials and LLM_ENABLED
 .\.venv\Scripts\python -m scripts.evaluate --pack ..\data --count 60
 .\.venv\Scripts\python -m scripts.check_release
+# Crash, dead link, 40 pages, repeated POSTs and a lost receipt, against a stand-in core
+.\.venv\Scripts\python -m scripts.drill --snapshots DIRECTORY
 ```
 
 `scripts.probe` validates the response structure and replays the POST. A reused fixture can return ready immediately. For timing use a clean state. `scripts.evaluate` runs the same analysis code directly in pack order, then opens labels. Reports are written outside the checkout under STARR_STATE. Evaluation includes unlabelled cases in latency and duplicate history only. `--snapshots DIRECTORY` accepts private GetPolicy JSON files named after claim IDs with suffix .policy for offline replay. No runtime route uses those files.
@@ -82,10 +79,10 @@ SOAP_WRITES defaults to false. Only a claim an officer has reviewed can be sent,
 | Area | Implemented locally | Remaining |
 |---|---|---|
 | M1 | Discovery questions, five-officer pilot, deployment and rollback design | Confirm assumptions with client |
-| M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unfamiliar layouts often go to an officer. Real handwriting, sustained load |
-| M3 | Three plans, a reason and clause on every line, clause reader for unknown expenses | Client to confirm the 5% approval threshold |
+| M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Real handwriting, sustained load |
+| M3 | Three plans, a reason and clause on every line, clause reader for unknown expenses | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
-| M5 | Queue, linked evidence, accept or override with reason, audit and elapsed time | Public judge login, individual officer accounts |
+| M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
 | M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
@@ -98,6 +95,6 @@ SOAP_WRITES defaults to false. Only a claim an officer has reviewed can be sent,
 | 21 Dec | Claude Code drafted planning notes, FastAPI contracts, queue, tests and initial hosting/vision experiments. | Four starter tests passed despite a constant zero proposal. Replaced that path and retired the external image sender. |
 | 21 Dec | Codex inspected the brief and starter, wrote and revised OCR, rules, SOAP, worker, UI, tests, scoring, packaging and documentation. | Executed local and sandbox checks documented in EVIDENCE.md. The entrant still needs to review and defend this work personally. |
 | 21 Dec | Local Qwen selects a supported clause treatment. Tesseract reads documents. | Constrained choices, independent rule check and quotation from policy text. A pharmacy misclassification was discarded during testing. |
-| 22 Dec | Claude Code audited the build, found the defects listed in the changelog, rewrote the parser and clause reader, and added tests. A second Claude agent wrote three claim sets without seeing this code. | Recorded each first score before fixing anything. Compared old and new code on those sets and on the supplied pack. Rejected a cloud vision model because the OCR text was already right. Checked rounding against the labels when the two sources disagreed. |
+| 22 Dec | Claude Code audited the build, found the defects listed in the changelog, rewrote the parser and clause reader, and added tests. A second Claude agent wrote three claim sets, and a third agent a sealed fourth, without seeing this code. | Recorded each first score before fixing anything. Compared old and new code on those sets and on the supplied pack. Rejected a cloud vision model because the OCR text was already right. Checked rounding against the labels when the two sources disagreed. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

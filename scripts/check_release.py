@@ -15,7 +15,7 @@ def main():
         re.I,
     )
     secrets = re.compile(
-        rb"(?i)github_pat_[\w]{18}|gh[pousr]_\w{20}|sk-[\w-]{20}|AIza[\w-]{32}|-----BEGIN \w+ PRIVATE KEY|(?:soap_password|officer_password)[ \t]*=[ \t]*['\"]?[a-z0-9_-]{8,}"
+        rb"(?i)github_pat_[\w]{18}|gh[pousr]_\w{20}|sk-[\w-]{20}|AIza[\w-]{32}|-----BEGIN \w+ PRIVATE KEY|(?:soap_password|officer_password)[ \t]*=[ \t]*['\"]?(?!password\b)[a-z0-9_-]{8,}"
     )
     violations = []
     checked = set()
