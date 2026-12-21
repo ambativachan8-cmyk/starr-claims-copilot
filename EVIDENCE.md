@@ -67,6 +67,8 @@ Limited to two processor threads, as on a small server, the service and its page
 
 ## Time and cost
 
+Measured early on 22 Dec, before the later parser changes and while the model still read every diagnosis. The model now runs only for expenses no rule recognises, and none of the 60 organizer claims has one.
+
 | Step, 60 claims, saved policy lookups | Mean seconds | p95 seconds |
 |---|---:|---:|
 | Page reading and extraction | 2.31 | 6.98 |
