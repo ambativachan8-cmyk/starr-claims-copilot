@@ -1,6 +1,8 @@
 """Same path for local uploads, hidden URL jobs and the offline evaluator."""
 
 import hashlib
+import os
+from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
 
 from app import config
@@ -11,43 +13,58 @@ from app.files import MAX_BATCH, MAX_FILE
 from app.clauses import interpret
 
 
+READERS = min(4, os.cpu_count() or 1)
+
+
+def timed(work):
+    start = perf_counter()
+    return work(), perf_counter() - start
+
+
 def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
     times = {}
     start = perf_counter()
-    docs = []
+    unreadable = []
+    pages = []
     size = 0
     for file_index, data in enumerate(blobs, 1):
         size += len(data)
-        if not data or size > MAX_BATCH or len(data) > MAX_FILE:
+        if size > MAX_BATCH or len(data) > MAX_FILE:
             raise ValueError("File size")
-        for page_num, gray in enumerate(render(data), 1):
-            if len(docs) >= 50:
-                raise ValueError("Page limit")
-            progress(f"Reading page {len(docs) + 1} · file {file_index}")
-            doc, jpeg = read_document(gray, len(docs))
+        try:
+            pages += [(file_index, n, gray) for n, gray in enumerate(render(data), 1)]
+        except Exception:
+            # One corrupt scan must not hide the readable pages. An officer checks it.
+            unreadable.append(f"File {file_index} could not be read")
+        if len(pages) > 50:
+            raise ValueError("Page limit")
+    if not pages:
+        raise ValueError("No readable page")
+    docs = []
+    # Tesseract runs as a separate process per page, so threads give real parallelism.
+    # The slow core lookup shares the wait instead of adding to it.
+    with ThreadPoolExecutor(READERS + 1) as pool:
+        membership = pool.submit(timed, lookup)
+        reads = pool.map(read_document, [page[2] for page in pages], range(len(pages)))
+        for (file_index, number, _), (doc, jpeg) in zip(pages, reads):
+            progress(f"Read page {len(docs) + 1} of {len(pages)}")
             save_image(len(docs), jpeg)
-            doc.update(
-                file=file_index,
-                number=page_num,
-                digest=hashlib.sha256(jpeg).hexdigest(),
-            )
+            digest = hashlib.sha256(jpeg).hexdigest()
+            doc.update(file=file_index, number=number, digest=digest)
             docs.append(doc)
-    times["ingest"] = perf_counter() - start
-    progress("Checking membership")
-    start = perf_counter()
-    member = lookup()
-    times["policy"] = perf_counter() - start
+        times["ingest"] = perf_counter() - start
+        progress("Checking membership")
+        member, times["policy"] = membership.result()
     start = perf_counter()
     bundle = combine(docs, member, prior)
+    bundle["issues"] += unreadable
     try:
         policy = wording(config.POLICIES, member["Plan"]) if member else None
     except (OSError, ValueError):
         policy = None
-    result, trace = adjudicate(bundle, member, policy)
-    times["rules"] = perf_counter() - start
-    progress("Verifying clause interpretation")
-    start = perf_counter()
-    trace["interpretation"] = interpret(trace)
-    times["llm"] = perf_counter() - start
+    progress("Reading policy clauses")
+    reading, times["llm"] = timed(lambda: interpret(bundle, policy))
+    result, trace = adjudicate(bundle, member, policy, reading)
+    times["rules"] = perf_counter() - start - times["llm"]
     trace.update(docs=docs, times=times)
     return result, trace, bundle["bill_keys"]

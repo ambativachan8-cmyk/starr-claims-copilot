@@ -1,6 +1,6 @@
 from copy import deepcopy
 from app.extract import parse, combine
-from app.rules import adjudicate
+from app.rules import adjudicate, wording
 from app.schemas import ClaimResult
 
 MEMBER = {
@@ -81,12 +81,12 @@ def test_calendar_boundaries_and_caps():
 
 
 def test_all_signals_and_copy():
-    data = combine(documents(BILL, BILL, SUMMARY), MEMBER, set())
+    data = combine(documents(BILL, BILL, SUMMARY), MEMBER, {})
     assert len(data["lines"]) == 4 and data["flags"] == []
     result = decide(
         BILL.replace("29,500", "45,500").replace("06-17", "06-14"),
         SUMMARY.replace("Age: 61", "Age: 51"),
-        {"z9"},
+        {"z9": "EARLIER"},
     )
     assert set(result.fraud_flags) == {
         "impossible_dates",
@@ -107,3 +107,15 @@ def test_missing_member_and_unknown_item():
 def test_full_payment():
     bill = BILL.replace("Single", "ICU").replace("Gloves", "Diagnostics")
     assert decide(bill, Plan="FAMILY").decision == "approve"
+
+
+def test_citations_are_whole_sentences(tmp_path):
+    import pymupdf
+
+    text = "2. Coverage\n2.1 Treatment is paid, subject to Section\n4.\n3. Waiting periods\n3.1 Thirty days.\n4. Limits\n4.1 One percent."
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((50, 60), text)
+        pdf.save(tmp_path / "smart_policy_wording.pdf")
+    clauses = wording(str(tmp_path), "SMART")["clauses"]
+    assert clauses["2.1"]["text"] == "Treatment is paid, subject to Section 4."
+    assert clauses["3.1"]["text"] == "Thirty days."

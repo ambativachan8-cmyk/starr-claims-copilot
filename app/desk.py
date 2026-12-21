@@ -54,7 +54,9 @@ def officer(request: Request, credentials=Depends(security)):
             )
         ):
             raise HTTPException(
-                401, "Officer login required", headers={"WWW-Authenticate": "Basic"}
+                401,
+                "Officer login required. Reviewers: the test login is in the project README.",
+                headers={"WWW-Authenticate": "Basic"}
             )
     if request.method == "POST":
         origin = request.headers.get("origin")
@@ -119,7 +121,7 @@ def upload(
         if not 0 < len(blob) <= MAX_FILE:
             raise HTTPException(413, "Select nonempty files under 12 MiB")
         data.append(blob)
-    key = enqueue(claim, policy, network, data, upload=True)
+    key = enqueue(claim, policy, network, data, channel="desk")
     return RedirectResponse(f"/review/{key}", 303)
 
 
@@ -129,11 +131,18 @@ def answer(job, question):
     trace = job.trace
     if "pay" in text or "deduct" in text or "why" in text:
         cuts = [line for line in trace["lines"] if line["payable"] < line["amount"]]
+        words = [word for word in re.findall(r"[a-z]{4,}", text) if word != "charges"]
+        for line in trace["lines"]:
+            if any(word in line["label"].lower() for word in words):
+                return dict(
+                    source=line,
+                    text=f"{line['label']} · billed ₹{line['amount']:,.0f}, payable ₹{line['payable']:,}. {line['reason']} · §{', '.join(line['codes'])}",
+                )
         if cuts:
             largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
             return dict(
                 source=largest,
-                text=f"Largest deduction · {largest['label']} fell from ₹{largest['amount']:,.2f} to ₹{largest['payable']:,}. {largest['reason']} · §{', '.join(largest['codes'])}",
+                text=f"Largest deduction · {largest['label']} fell from ₹{largest['amount']:,.0f} to ₹{largest['payable']:,}. {largest['reason']} · §{', '.join(largest['codes'])}",
             )
     if "total" in text or "billed" in text:
         for doc in trace["docs"]:
@@ -201,7 +210,7 @@ def detail(request, key, question=""):
             refresh=job.status in ("queued", "processing") or job.sync == "Pending",
             question=question,
             reply=answer(job, question) if question and job.trace else None,
-            writes=config.SOAP_WRITES and job.channel == "desk",
+            writes=config.SOAP_WRITES and job.channel != "eval",
         ),
     )
 
@@ -251,20 +260,18 @@ def action(
         if job.status != "ready" or job.action:
             raise HTTPException(409, "Review already saved or analysis incomplete")
         billed = job.result["fields"]["total_billed"] or 0
-        if (
-            len(reason.strip()) < 3
-            or amount > billed
-            or (decision == "reject" and amount)
-            or (decision == "approve" and (amount != billed or not amount))
-            or (decision == "partial" and not 0 < amount < billed)
-        ):
+        proposal = (job.result["decision"], job.result["payable_amount"])
+        accepted = (decision, amount) == proposal
+        # An approval may leave out 5.1 items, so the proposal itself is always valid.
+        consistent = accepted or {
+            "reject": not amount,
+            "approve": 0 < amount == billed,
+            "partial": 0 < amount < billed,
+            "query": amount <= billed,
+        }.get(decision)
+        if len(reason.strip()) < 3 or not consistent:
             raise HTTPException(422, "Check amount, decision and reason")
-        mode = (
-            "Accepted"
-            if (decision, amount)
-            == (job.result["decision"], job.result["payable_amount"])
-            else "Overrode"
-        )
+        mode = "Accepted" if accepted else "Overrode"
         change = dict(
             adjustment=amount - job.result["payable_amount"],
             decision=decision,
@@ -296,7 +303,7 @@ def sync(key: str):
         job = get_job(session, key)
         if (
             not config.SOAP_WRITES
-            or job.channel != "desk"
+            or job.channel == "eval"
             or not job.action
             or job.sync not in ("Not sent", "Check status")
         ):

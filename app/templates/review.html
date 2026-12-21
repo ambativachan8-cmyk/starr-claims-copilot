@@ -14,28 +14,30 @@
 <div class="bar"><i style="width:{{100*r.payable_amount/(r.fields.total_billed or 1)}}%"></i></div>
 <div class="top"><a href="#lines">Billed {{r.fields.total_billed|money}}</a><span>Deducted {{((r.fields.total_billed or 0)-r.payable_amount)|money}}</span></div>
 {% for flag in r.fraud_flags %}<p class="alert">{{flag.replace('_',' ')|capitalize}} · Investigate under <a href="#c7.4">§7.4</a></p>{% endfor %}
-{% if 'impossible_dates' in r.fraud_flags %}<p>Check admission and discharge against the summary. The printed dates were retained.</p>{% endif %}
+{% if 'impossible_dates' in r.fraud_flags %}<p>Check admission and discharge against the summary.</p>{% endif %}
 {% if 'name_age_mismatch' in r.fraud_flags %}{% for d in t.docs %}<p>{{d.kind|title}} · {% for key in ['patient_name','age','dob'] if key in d.observations %}{{source(d.observations[key],d.observations[key].value)}} {% endfor %}</p>{% endfor %}{% endif %}
 {% if 'duplicate_bill' in r.fraud_flags %}<p>Compare the earlier invoice before release. {% for d in t.docs if d.observations.bill_number %}{{source(d.observations.bill_number,d.observations.bill_number.value)}} {% endfor %}</p>{% endif %}
+<p>{{t.why}}</p>
 {% for issue in t.issues %}<p class="alert">{{issue}}</p>{% endfor %}
+{% for note in t.notes %}<p>{{note}}</p>{% endfor %}
 {% for d in t.docs if d.total and d.copy_of is not defined %}<p>{{source(d.total,'Printed total ' ~ (d.total.amount|money))}} · Lines {{d.lines|sum(attribute='amount')|money}}</p>{% endfor %}
 <div class="facts">{% for name,value in r.fields.items() if name!='total_billed' %}<div><small>{{name.replace('_',' ')|capitalize}}</small>{{source(t.sources[name],value or 'Check documents')}}</div>{% endfor %}</div>
 {% if t.member %}<details><summary>{{t.member.Plan}} · {{t.member.SumInsured|int|money}} insured · Age at admission {{t.age if t.age is not none else 'unknown'}}</summary>
 <p>GetPolicy · Started {{t.member.FirstPolicyStartDate}} · Born {{t.member.DateOfBirth}} · {{t.member.MemberName}}</p></details>{% endif %}
 </section>
 <section id="lines"><h2>Payment ledger</h2>
-{% for room in t.rooms %}<p>{{source(room,('ICU' if room.icu else 'Room') ~ ' ' ~ (room.rate|money) ~ ' × ' ~ room.days ~ ' days')}} · Limit ₹{{t.room_limit}}/day · Ratio {{t.ratio}}</p>{% endfor %}
+{% for room in t.rooms %}<p>{{source(room,('ICU' if room.icu else 'Room') ~ ' ' ~ (room.rate|money) ~ ' a day × ' ~ room.days)}} · Plan limit {{t.room_limit}} a day</p>{% endfor %}
 <div class="scroll"><table><thead><tr><th>Expense & rule</th><th class="num">Billed</th><th class="num">Payable</th></tr></thead>
-<tbody>{% for l in t.lines %}<tr><td>{{source(l,l.label)}}<small>{{l.reason}}{% if l.factor!='1' and l.basis!='0' %} · ₹{{l.basis}} × {{l.factor}}{% endif %}</small>{% for code in l.codes %}<a class="code" href="#c{{code}}">§{{code}}</a> {% endfor %}</td><td class="num">{{l.amount|money}}</td><td class="num"><b>{{l.payable|money}}</b></td></tr>{% endfor %}</tbody>
+<tbody>{% for l in t.lines %}<tr><td>{{source(l,l.label)}}<small>{{l.reason}}</small>{% for code in l.codes %}<a class="code" href="#c{{code}}">§{{code}}</a> {% endfor %}</td><td class="num">{{l.amount|money}}</td><td class="num"><b>{{l.payable|money}}</b></td></tr>{% endfor %}</tbody>
 <tfoot><tr><th>Total</th><th class="num">{{r.fields.total_billed|money}}</th><th class="num">{{r.payable_amount|money}}</th></tr></tfoot></table></div>
-{% for step in t.steps %}<p>{{step.label}} · ₹{{step.before}} → ₹{{step.after}} <a href="#c{{step.code}}">§{{step.code}}</a></p>{% endfor %}
-<small>Round each room adjustment to rupees. Allocate caps and co-pay proportionally using rounded running totals.</small>
+{% for step in t.steps %}<p>{{step.label}} · {{step.before}} → {{step.after}} <a href="#c{{step.code}}">§{{step.code}}</a></p>{% endfor %}
+<small>Each room reduction is rounded to the rupee. A cap or co-pay is shared across the lines so they always add up to the payable amount.</small>
 </section>
 <section><h2>Policy evidence</h2>
-{% set ai=t.interpretation %}<div class="note"><b>Local clause reader</b> · {{ai.state}}
-{% if ai.answer %}<p>{{ai.question}}</p>{{source(ai,ai.answer)}} · <a href="#c{{ai.code}}">§{{ai.code}}</a>{% endif %}</div>
+<div class="note"><b>Clause reader</b> · {{t.interpretation.state}}
+{% for item in t.interpretation.readings %}<p>{{source(item,item.subject)}} · {{item.answer}} <a href="#c{{item.code}}">§{{item.code}}</a>{% if item.about=='diagnosis' %} · {{'Agrees with the rule' if item.agrees else 'Differs from the rule, which was applied'}}{% else %} · Needs your confirmation{% endif %}</p>{% endfor %}</div>
 {% if t.policy %}<small>{{t.policy.file}}</small>
-{% for code,citation in t.policy.clauses.items() if code in t.needed or code==ai.code %}<article id="c{{code}}"><b>§{{code}} · p{{citation.page}}</b> {{citation.text}}</article>{% endfor %}
+{% for code,citation in t.policy.clauses.items() if code in t.needed or code in t.interpretation.readings|map(attribute='code') %}<article id="c{{code}}"><b>§{{code}} · p{{citation.page}}</b> {{citation.text}}</article>{% endfor %}
 <details><summary>Wording fingerprint</summary><small>{{t.policy.sha256}}</small></details>{% endif %}</section>
 <section id="action"><h2>Officer decision</h2>
 {% if job.action %}<b>{{job.action.mode}} · {{job.action.decision|title}} · {{job.action.amount|money}}</b><p>{{job.action.reason}}</p>{% if job.action.adjustment %}<p>Officer adjustment · {{r.payable_amount|money}} {{ "−" if job.action.adjustment<0 else "+" }} {{job.action.adjustment|abs|money}} = {{job.action.amount|money}}</p>{% endif %}

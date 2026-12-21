@@ -1,9 +1,9 @@
-"""Stream documents with a byte ceiling, pin verified IPs and refuse redirects."""
+"""Stream documents with a byte ceiling. Pin a verified public IP on every redirect hop."""
 
 import ipaddress
 import socket
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 import httpx
 
 from app import config
@@ -13,6 +13,7 @@ MAX_BATCH = 64 * 1024 * 1024
 
 
 def target(value):
+    """Return a URL pinned to one verified public address, plus the original host."""
     parsed = urlsplit(value)
     if not parsed.hostname or parsed.username or parsed.password or "\\" in value:
         raise ValueError("Bad URL")
@@ -40,6 +41,16 @@ def target(value):
 
 
 def download(value):
+    for attempt in range(3):
+        try:
+            return fetch(value)
+        except (httpx.TransportError, httpx.HTTPStatusError):
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
+
+
+def fetch(value, hops=3):
     url, options = target(value)
     data = bytearray()
     start = time.monotonic()
@@ -47,6 +58,8 @@ def download(value):
         httpx.Client(trust_env=False, timeout=12) as client,
         client.stream("GET", url, **options) as response,
     ):
+        if response.is_redirect and hops:
+            return fetch(urljoin(value, response.headers["location"]), hops - 1)
         response.raise_for_status()
         for chunk in response.iter_raw(65536):
             if len(data) + len(chunk) > MAX_FILE or time.monotonic() - start > 30:

@@ -2,8 +2,11 @@ import httpx
 import pytest
 from defusedxml.ElementTree import fromstring
 
-from app.core import Core, CoreFault
 from app import clauses, config
+from app.core import Core, CoreFault
+from app.extract import combine
+from app.rules import adjudicate
+from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 
 def test_expiry_busy_lost_ack_and_replay(monkeypatch):
@@ -54,23 +57,42 @@ def test_permanent_fault_does_not_retry(monkeypatch):
     assert calls == ["Login", "GetPolicy"]
 
 
-def test_model_cannot_invent_citation(monkeypatch):
+def reader(monkeypatch, *answers):
+    """Stand in for the local model and record what the app sends it."""
     monkeypatch.setattr(config, "LLM_ENABLED", True)
+    queue, sent = list(answers), []
 
-    def response(*args, **kwargs):
-        return httpx.Response(
-            200,
-            json={"content": '"9.9 fabricated"'},
-            request=httpx.Request("POST", "http://localhost"),
-        )
+    def respond(url, json, **kwargs):
+        sent.append(str(json))
+        body = {"choices": [{"message": {"content": f'"{queue.pop(0)}"'}}]}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(clauses.httpx, "post", response)
-    trace = dict(
-        policy={
-            "clauses": {
-                code: {"text": "nursing charges"} for code in ["4.1", "4.2", "5.1"]
-            }
-        },
-        lines=[{"label": "Nursing charges"}],
-    )
-    assert "discarded" in clauses.interpret(trace)["state"]
+    monkeypatch.setattr(clauses.httpx, "post", respond)
+    return sent
+
+
+def judged(bill):
+    data = combine(documents(bill, SUMMARY), MEMBER, {})
+    wording = {f"{a}.{b}": {} for a in range(1, 8) for b in range(1, 5)}
+    policy = dict(plan="SMART", clauses=wording)
+    return adjudicate(data, MEMBER, policy, clauses.interpret(data, policy))
+
+
+def test_reader_prices_an_unknown_line_but_a_human_decides(monkeypatch):
+    bill = BILL.replace("Pharmacy", "Physiotherapy")
+    sent = reader(monkeypatch, "covered", "illness")
+    result, trace = judged(bill)
+    assert result["payable_amount"] == 15300
+    assert result["decision"] == "query"
+    assert trace["interpretation"]["readings"][1]["agrees"]
+    assert "Example Person" not in " ".join(sent)
+
+
+def test_reader_cannot_invent_an_option_or_override_a_rule(monkeypatch):
+    reader(monkeypatch, "pay in full", "specific")
+    result, trace = judged(BILL.replace("Pharmacy", "Physiotherapy"))
+    assert result["decision"] == "query" and result["payable_amount"] == 10800
+    reader(monkeypatch, "specific")
+    result, trace = judged(BILL)
+    assert (result["decision"], result["payable_amount"]) == ("partial", 15300)
+    assert not trace["interpretation"]["readings"][0]["agrees"]

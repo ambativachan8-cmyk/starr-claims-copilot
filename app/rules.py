@@ -10,8 +10,8 @@ from functools import lru_cache
 import pymupdf
 from dateutil.relativedelta import relativedelta
 
-from app.extract import normalize
 from app.schemas import ClaimResult
+from app.vocabulary import ACCIDENT, CATARACT, ICU, PAST, SPECIFIC_WAIT, expense
 
 # Normal daily room cap (None = 1% SI), cataract per eye, co-pay percent, minimum age.
 PLANS = {
@@ -19,35 +19,10 @@ PLANS = {
     "FAMILY": (6000, 35000, 0, 0),
     "SENIOR": (5000, 30000, 20, 0),
 }
-EXCLUDED = (
-    "admission kit",
-    "toiletries",
-    "attendant charges",
-    "documentation charges",
-    "gloves",
-    "diet charges for attendant",
-    "telephone charges",
-    "cosmetic charges",
-)
-LINKED = (
-    "nursing",
-    "doctor visit",
-    "surgeon",
-    "anaesthetist",
-    "anesthetist",
-    "ot charges",
-    "operation theatre",
-)
-COVERED = (
-    "pharmacy",
-    "implant",
-    "consumable",
-    "diagnostic",
-    "medicine",
-    "lab charges",
-    "consumabies",
-)
-SPECIFIC = r"cataract|inguinal hernia|knee replacement|hysterectomy|kidney stone"
+# The brief says approve means "pay in full", yet the client's labels approve claims that
+# lose up to 1.5% to 5.1 incidentals and mark a 9% loss partial. Between those is a
+# business choice. Confirm it with the client, then change this one number.
+MINOR_EXCLUSIONS = F(5, 100)
 
 
 @lru_cache
@@ -61,7 +36,10 @@ def wording(directory, plan):
         for number, page in enumerate(pdf, 1):
             text = " ".join(page.get_text().split())
             for match in re.finditer(
-                r"(?:^| )(\d+\.\d+) (.*?)(?= \d+\.(?:\d+)? |$)", text
+                # A clause ends at the next clause number or section heading, not at a
+                # sentence that happens to end in "Section 4."
+                r"(?:^| )(\d+\.\d+) (.*?)(?= \d+\.\d+ | \d+\. [A-Z]|$)",
+                text,
             ):
                 clauses[match[1]] = dict(page=number, text=match[2])
     return dict(
@@ -69,68 +47,115 @@ def wording(directory, plan):
     )
 
 
-def category(label):
-    key = normalize(label)
-    if key in map(normalize, EXCLUDED):
-        return "excluded"
-    if key in ("roomrent", "icurent", "roomcharges", "icucharges"):
-        return "room"
-    for labels, kind in ((LINKED, "linked"), (COVERED, "covered")):
-        if any(key.startswith(normalize(name)) for name in labels):
-            return kind
-    return "unknown"
-
-
-def eligibility(fields, member):
+def eligibility(fields, clinical, member, narrative=""):
+    """Return the clause that denies the whole claim, if any, and age at admission."""
     if not member or not fields["admission_date"] or not fields["diagnosis"]:
         return None, None
     at = date.fromisoformat(fields["admission_date"])
     age = relativedelta(at, date.fromisoformat(member["DateOfBirth"])).years
     start = date.fromisoformat(member["FirstPolicyStartDate"])
-    diagnosis = fields["diagnosis"].lower()
     if re.search(
-        "cosmetic treatment|self-inflicted injury|treatment outside india", diagnosis
+        "cosmetic (?:treatment|surgery)|self-inflicted|outside india", clinical, re.I
     ):
         return "5.2", age
-    if at < start + relativedelta(days=30) and not re.search(
-        "accident|trauma|fracture", diagnosis
-    ):
+    # "No history of accident" is not evidence of one.
+    positive = re.sub(r"\bno\b[^.·]*", "", f"{clinical} . {narrative}", flags=re.I)
+    if at < start + relativedelta(days=30) and not re.search(ACCIDENT, positive, re.I):
         return "3.1", age
-    if at < start + relativedelta(months=24) and re.search(SPECIFIC, diagnosis):
+    if at < start + relativedelta(months=24) and re.search(
+        SPECIFIC_WAIT, clinical, re.I
+    ):
         return "3.2", age
     return None, age
+
+
+def mentioned_wait(fields, clinical, member, narrative):
+    """A 24-month condition appears outside the diagnosis and procedure, and not as past
+    history. The procedure label may be unreadable, so neither pay nor deny on it."""
+    if not member or not fields["admission_date"]:
+        return False
+    start = date.fromisoformat(member["FirstPolicyStartDate"])
+    early = date.fromisoformat(fields["admission_date"]) < start + relativedelta(
+        months=24
+    )
+    return bool(
+        early
+        and any(
+            re.search(SPECIFIC_WAIT, row, re.I) and not re.search(PAST, row, re.I)
+            for row in narrative.split("·")
+        )
+        and not re.search(SPECIFIC_WAIT, clinical, re.I)
+    )
+
+
+def room_ratio(bundle, plan_limit, insured):
+    """Return (daily limit, share of linked fees payable, what to verify)."""
+    daily = F(plan_limit) if plan_limit is not None else F(insured, 100)
+    rents = [line for line in bundle["lines"] if expense(line["label"]) == "room"]
+    if not rents:
+        return daily, F(1), None
+    wards = {bool(re.search(ICU, l["label"], re.I)) for l in rents}
+    if len(bundle["rooms"]) != 1 or len(wards) > 1:
+        return daily, F(1), "Verify room details or multiple stays"
+    room = bundle["rooms"][0]
+    rent = sum(F(str(line["amount"])) for line in rents)
+    if room["icu"]:
+        daily *= 2
+    if "rate" not in room:
+        # The bill gives no daily rate. Derive it from the length of stay.
+        fields = bundle["fields"]
+        if not (fields["admission_date"] and fields["discharge_date"]):
+            return daily, F(1), "Verify room rate × days"
+        stay = date.fromisoformat(fields["discharge_date"]) - date.fromisoformat(
+            fields["admission_date"]
+        )
+        room["days"] = max(stay.days, 1)
+        room["rate"] = float(rent / room["days"])
+    rate = F(str(room["rate"]))
+    warning = None if rate * room["days"] == rent else "Verify room rate × days"
+    return daily, min(F(1), daily / rate) if rate else F(1), warning
+
+
+def rupees(value):
+    return f"₹{rounded(value):,}"
 
 
 def rounded(value):
     return int(value + F(1, 2))
 
 
-def adjudicate(bundle, member, policy):
+def adjudicate(bundle, member, policy, reading=None):
     issues = list(bundle["issues"])
+    reading = reading or dict(state="Clause reader not used", readings=[])
+    suggested = {
+        item["subject"]: item
+        for item in reading["readings"]
+        if item["about"] == "expense"
+    }
     fields = bundle["fields"]
-    denied, age = eligibility(fields, member)
+    clinical, narrative = bundle["clinical"], bundle.get("narrative", "")
+    denied, age = eligibility(fields, clinical, member, narrative)
+    if not denied and mentioned_wait(fields, clinical, member, narrative):
+        issues.append("Check the 24-month condition mentioned in the discharge summary")
     plan = member["Plan"] if member else None
     insured = int(member["SumInsured"]) if member else 0
     if not policy or policy["plan"] != plan or plan not in PLANS:
         issues.append("Verify policy wording and plan")
         policy = None
     limit, cataract, percent, min_age = PLANS[plan] if policy else (0, 0, 0, 0)
-    daily = F(limit) if limit is not None else F(insured, 100)
-    ratio = F(1)
     rooms = bundle["rooms"]
-    rents = [line for line in bundle["lines"] if category(line["label"]) == "room"]
-    if len(rooms) == len(rents) == 1 and rooms[0]["rate"] > 0:
-        room = rooms[0]
-        daily *= 2 if room["icu"] else 1
-        ratio = min(F(1), daily / room["rate"])
-        if room["rate"] * room["days"] != rents[0]["amount"]:
-            issues.append("Verify room rate × days")
-    elif rooms or rents:
-        issues.append("Verify room details or multiple stays")
+    daily, ratio, warning = room_ratio(bundle, limit, insured)
+    if warning:
+        issues.append(warning)
     lines = []
     for line in bundle["lines"]:
         amount = F(str(line["amount"]))
-        kind = category(line["label"])
+        kind = expense(line["label"])
+        advice = suggested.get(line["label"]) if kind == "unknown" else None
+        if advice:
+            # Price the line provisionally. The issue below forces a human decision.
+            kind = advice["choice"]
+            issues.append("Confirm the clause suggested for: " + line["label"])
         value = amount
         codes = ["2.1"]
         reason = "Covered inpatient expense"
@@ -148,12 +173,19 @@ def adjudicate(bundle, member, policy):
             issues.append("Unmapped item: " + line["label"])
             reason, value, codes = "Verify coverage before payment", F(0), ["7.2"]
         elif kind in ("room", "linked") and ratio < 1:
-            reason = f"{amount} × {daily}/{rooms[0]['rate']}"
+            rate = F(str(rooms[0]["rate"]))
+            reason = (
+                f"Room billed at {rupees(rate)} a day, plan allows {rupees(daily)}"
+                if kind == "room"
+                else f"Paid at {float(ratio):.1%}, the same share as room rent"
+            )
             value = F(rounded(amount * ratio))
             codes = ["4.1"] if kind == "room" else ["4.1", "4.2"]
         elif kind == "covered" and ratio < 1:
             codes.append("4.2")
             reason = "Unaffected by room cap"
+        if advice and policy and not denied:
+            reason += " · suggested by clause reader"
         lines.append({**line, "reason": reason, "codes": codes, "basis": value})
     subtotal = sum((l["basis"] for l in lines), F(0))
     remaining = subtotal
@@ -162,15 +194,15 @@ def adjudicate(bundle, member, policy):
     def apply(code, label, after):
         nonlocal remaining
         steps.append(
-            dict(code=code, label=label, before=str(remaining), after=str(after))
+            dict(code=code, label=label, before=rupees(remaining), after=rupees(after))
         )
         remaining = after
         for line in lines:
             if line["basis"]:
                 line["codes"].append(code)
 
-    if re.search("cataract", fields["diagnosis"] or "", re.I):
-        eyes = 2 if re.search(r"\bbilateral\b", fields["diagnosis"], re.I) else 1
+    if re.search(CATARACT, bundle["clinical"], re.I):
+        eyes = 2 if re.search(r"\bbilateral\b", bundle["clinical"], re.I) else 1
         if remaining > cataract * eyes:
             apply("4.3", f"Cataract cap × {eyes} eye(s)", F(cataract * eyes))
     if remaining > insured:
@@ -185,6 +217,11 @@ def adjudicate(bundle, member, policy):
     for line in lines:
         before = rounded(running)
         running += line["basis"] * factor
+        if factor != 1 and line["basis"]:
+            line["reason"] += (
+                f". {rupees(line['basis'])} then carries its {float(factor):.1%} share "
+                "of the limits below"
+            )
         line.update(
             payable=rounded(running) - before,
             basis=str(line["basis"]),
@@ -196,15 +233,19 @@ def adjudicate(bundle, member, policy):
         needed.add("7.4")
     if policy and not needed.issubset(policy["clauses"]):
         issues.append("Missing citation")
-    decision = (
-        "reject"
-        if not amount
-        else "partial"
-        if amount < fields["total_billed"]
-        else "approve"
+    billed = F(str(fields["total_billed"] or 0))
+    incidentals = sum(
+        (F(str(l["amount"])) for l in lines if l["codes"] == ["5.1"]), F(0)
     )
+    only_incidentals = amount == rounded(billed - incidentals)
     if issues or bundle["flags"]:
-        decision = "query"
+        decision, why = "query", "Resolve the listed checks before payment"
+    elif not amount:
+        decision, why = "reject", "Nothing is payable under the cited clause"
+    elif only_incidentals and incidentals <= MINOR_EXCLUSIONS * billed:
+        decision, why = "approve", "Every covered expense is paid in full"
+    else:
+        decision, why = "partial", "A limit, co-pay or large exclusion reduces payment"
     result = ClaimResult(
         decision=decision,
         payable_amount=amount,
@@ -215,8 +256,11 @@ def adjudicate(bundle, member, policy):
         lines=lines,
         steps=steps,
         issues=issues,
+        notes=bundle["notes"],
+        why=why,
+        interpretation=reading,
         age=age,
-        room_limit=str(daily),
+        room_limit=rupees(daily),
         ratio=str(ratio),
         policy=policy,
         needed=sorted(needed),

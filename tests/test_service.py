@@ -6,10 +6,10 @@ import pymupdf
 from fastapi.testclient import TestClient
 
 from app import config, worker
-from app.database import SessionFactory
+from app.database import SessionFactory, create_tables
 from app.files import target
 from app.main import app
-from app.models import EvalJob
+from app.models import EvalJob, new_job_id
 from tests.test_rules import BILL, SUMMARY, MEMBER
 
 
@@ -77,6 +77,10 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
             "Largest deduction"
             in client.post(path + "/ask", data={"question": "Why this payment?"}).text
         )
+        reply = client.post(
+            path + "/ask", data={"question": "Why was nursing reduced?"}
+        )
+        assert "Nursing charges · billed" in reply.text
         assert (
             "couldn"
             in client.post(path + "/ask", data={"question": "unrelated geography"}).text
@@ -160,3 +164,38 @@ def test_recover_and_bound_retries(monkeypatch):
             "TimeoutError",
         )
         assert not job.file_urls
+
+
+def test_officer_can_accept_an_approval_without_incidentals():
+    create_tables()
+    key = new_job_id()
+    result = dict(
+        decision="approve",
+        payable_amount=9900,
+        fields=dict.fromkeys(
+            ("patient_name", "admission_date", "discharge_date", "diagnosis")
+        )
+        | {"total_billed": 10000.0},
+        fraud_flags=[],
+    )
+    with SessionFactory.begin() as session:
+        session.add(
+            EvalJob(
+                id=key,
+                fingerprint=key,
+                claim_id="ACCEPT",
+                policy_number="P",
+                file_urls=[],
+                channel="desk",
+                status="ready",
+                result=result,
+                trace=None,
+            )
+        )
+    client = TestClient(app, base_url="http://127.0.0.1", follow_redirects=False)
+    form = dict(decision="approve", reason="Checked against the pages")
+    path = f"/review/{key}/action"
+    assert client.post(path, data=form | {"amount": 9800}).status_code == 422
+    assert client.post(path, data=form | {"amount": 9900}).status_code == 303
+    with SessionFactory() as session:
+        assert session.get(EvalJob, key).action["mode"] == "Accepted"

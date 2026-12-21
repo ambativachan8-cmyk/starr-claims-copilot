@@ -1,0 +1,107 @@
+"""Words hospitals use. Extend this file for a new layout or claim type, not the parser."""
+
+import re
+from difflib import get_close_matches
+
+# Longest spelling first inside each label so "patient name" wins over "patient".
+LABELS = {
+    "patient_name": r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member)(?:'s)? name|patient|insured|member|name",
+    "age": r"aged?(?:\s*/\s*(?:sex|gender))?",
+    "admission_date": r"(?:date|dt\.?) of (?:admission|admn?\b\.?)|admission date|date admitted|admission|admitted(?: on)?|d\.?o\.?a\b\.?",
+    "discharge_date": r"(?:date|dt\.?) of (?:discharge|disch?\b\.?)|discharge date|date discharged|discharged(?: on)?|discharge|d\.?o\.?d\b\.?",
+    "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?",
+    "procedure": r"(?:procedure|surgery|operation)(?: done| performed)?(?:\s*/\s*(?:procedure|(?:line of )?treatment))?|treatment given",
+    "history": r"history",
+    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|#)",
+    "dob": r"date of birth|d\.?o\.?b\b\.?",
+    "policy": r"policy(?:\s*(?:number|no\b\.?))?",
+    "plan": r"plan",
+    "insured_sum": r"sum insured",
+}
+# Labels we do not extract, but which end the previous value in a two-column header.
+OTHER_LABELS = r"(?:sample|bill|invoice|report|collect\w*)\s*date|collected|date|sex|gender|room(?: (?:type|category|tariff))?|ward|uhid[^:]*|ipd? no\.?|consultant|doctor|mobile|address"
+# These phrases are unmistakable, so an ID card may print them without a colon.
+NO_COLON_NEEDED = r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member) name|date of (?:admission|discharge|birth)|(?:policy|bill|invoice) (?:number|no\b\.?)|sum insured|(?:final |provisional )?diagnosis(?: (?:at|on) discharge)?|(?:procedure|surgery|operation)\s*/\s*(?:line of )?treatment"
+
+# First match wins. A bill mentions discharge dates and a summary mentions prescriptions.
+PAGE_KINDS = [
+    (
+        "bill",
+        r"final bill|hospital(?:i[sz]ation)? bill|in-?patient bill|bill of supply|statement of [a-z ]*charges|\bbill ref|\binvoice\b|\bbill (?:no|number)|grand total|(?:particulars|description).*amount",
+    ),
+    (
+        "discharge",
+        r"discharge (?:summary|card|certificate|record)|summary (?:at|of|on) discharge|diagnosis\s*:",
+    ),
+    ("id", r"sum insured|member id|starr health insurance"),
+    ("other", r"laboratory|\blab\b|diagnostics lab|reference range|haemoglobin"),
+    ("prescription", r"prescription|\brx\b|m\.?b\.?b\.?s|\b(?:tab|cap|syp|inj)\b"),
+]
+
+TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net )?(?:bill|invoice) (?:amount|total)|amount payable"
+# Money already paid or given up. It is not an expense, and an officer must see it.
+DEDUCTION = r"advance|discount|concession|\bless\b|deposit"
+SUBTOTAL = r"carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
+
+ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
+
+# Policy treatment of an expense. Order matters: "diet charges for attendant" is not food
+# therapy and "operation room" is not a bed.
+EXPENSES = [
+    (
+        "excluded",
+        r"admission kit|toiletr|attendant|documentation|gloves|non-?\s?medical item|telephone|cosmetic(?! surg)",
+    ),
+    (
+        "linked",
+        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|ana?esthe|\bo\.?t\b|operat|theatre",
+    ),
+    (
+        "covered",
+        r"pharma|medicin|drug|implant|\blens\b|stent|\bmesh\b|prosthe|consum|disposabl|diagnos|patholog|sonograph|endoscop|angiogra|investig|\blab|radiolog|x-?ray|\bscan|\bmri\b|ultraso|blood|syringe|cannula|infusion|\biv\b|dressing|oxygen|\b(?:inj|tab|cap|syp|syrup)\b|\btests?\b|electrolyte|\b(?:ct|ecg)\b|\becho|\bculture|microbiolog|\burine\b",
+    ),
+    ("room", rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}"),
+]
+
+# "Acute kidney injury" is an illness, not an accident.
+ACCIDENT = r"accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
+CATARACT = r"cataract|phacoemulsification"
+SPECIFIC_WAIT = (
+    CATARACT
+    + r"|inguinal hernia|knee replacement|knee arthroplasty|hysterectomy|kidney stone|renal (?:stone|calcul)|ureteric (?:stone|calcul)|nephrolith|urolith"
+)
+
+
+# Printed words that OCR may damage, such as "Accomimouation" or "Froceaure:".
+EXPENSE_WORDS = "accommodation anaesthesia anaesthetist attendant consultant consumables diagnostics disposables documentation implants investigations medicines nursing operation pathology pharmacy physician resident surgeon telephone theatre toiletries ultrasonography".split()
+LABEL_WORDS = [
+    "admission",
+    "admitted",
+    "diagnosis",
+    "discharge",
+    "patient",
+    "procedure",
+]
+
+
+# "Past history: cataract surgery in 2019" is not what this claim is for.
+PAST = r"\bpast\b|\bhistory of|\bh/o\b|years? ago|previous|\bno\b|\bin (?:19|20)\d\d\b"
+
+
+def repair(text, words):
+    """Correct long words that are one or two letters away from a known one."""
+
+    def closest(match):
+        found = get_close_matches(match[0].casefold(), words, n=1, cutoff=0.77)
+        return found[0] if found else match[0]
+
+    return re.sub(r"[A-Za-z]{6,}", closest, text)
+
+
+def expense(label):
+    """Which policy treatment applies to a bill line, or unknown."""
+    for text in (label, repair(label, EXPENSE_WORDS)):
+        for kind, pattern in EXPENSES:
+            if re.search(pattern, text, re.I):
+                return kind
+    return "unknown"

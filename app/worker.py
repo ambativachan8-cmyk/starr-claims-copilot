@@ -32,7 +32,8 @@ def claim_next_job():
         job = session.scalar(
             select(EvalJob)
             .where(EvalJob.status == "queued")
-            .order_by(EvalJob.created_at)
+            # Live requests go ahead of desk practice and history backfill.
+            .order_by(EvalJob.channel != "eval", EvalJob.created_at)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
@@ -54,7 +55,7 @@ def process_job(job):
 
     def blobs():
         nonlocal download_seconds
-        if job.channel == "desk":
+        if job.channel != "eval":
             for file in sorted(folder.glob("input-*")):
                 yield file.read_bytes()
         else:
@@ -83,18 +84,20 @@ def process_job(job):
         (folder / f"{index}.jpg").write_bytes(data)
 
     with SessionFactory() as session:
-        # An officer practice upload must not contaminate hidden grader runs.
-        prior = {
-            key
-            for keys in session.scalars(
-                select(EvalJob.bills).where(
-                    EvalJob.channel == job.channel,
-                    EvalJob.claim_id != job.claim_id,
-                    EvalJob.status == "ready",
-                )
+        # The first claim to present an invoice owns it, so resubmitting that claim is
+        # never a duplicate. Officer practice uploads stay out of graded runs.
+        owners = {}
+        for claim_id, keys in session.execute(
+            select(EvalJob.claim_id, EvalJob.bills)
+            .where(
+                EvalJob.channel.in_([job.channel, "history"]),
+                EvalJob.status == "ready",
             )
-            for key in keys
-        }
+            .order_by(EvalJob.channel != "history", EvalJob.created_at)
+        ):
+            for key in keys:
+                owners.setdefault(key, claim_id)
+        prior = {key: owner for key, owner in owners.items() if owner != job.claim_id}
     result, trace, bills = analyze(blobs(), lookup, prior, save_image, progress)
     trace["times"]["download"] = download_seconds
     trace["times"]["ingest"] -= download_seconds
@@ -141,7 +144,7 @@ def reconcile_one():
     with SessionFactory() as session:
         job = session.scalar(
             select(EvalJob)
-            .where(EvalJob.sync == "Pending", EvalJob.channel == "desk")
+            .where(EvalJob.sync == "Pending", EvalJob.channel != "eval")
             .limit(1)
         )
     if job is None:

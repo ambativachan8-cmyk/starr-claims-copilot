@@ -1,184 +1,532 @@
-"""Extract observations with page and OCR row indexes. Retain conflicting evidence."""
+"""Turn OCR rows into observations. Each one keeps its page and row, so an officer can
+check it. Conflicting evidence is kept, never silently resolved.
+
+Three ideas make this independent of any one hospital's layout:
+1. A label can sit anywhere in a row, and the next label ends its value.
+2. On a bill row the last number is the amount, whatever columns come before it.
+3. The printed total is a checksum. It tells us whether we read the bill correctly.
+"""
 
 import re
+import statistics
 from collections import Counter
-from datetime import date
-from difflib import SequenceMatcher
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from difflib import SequenceMatcher
 
-DATE = r"(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})"
-PATTERNS = {
-    "patient_name": r"^(?:patient(?: name)?|member(?: name)?|name)\s*[:\-]\s*(.+?)(?:\s+(?:date|age|dob|collected)\b.*|$)",
-    "age": r"^age(?:\s*/\s*(?:sex|gender))?\s*:\s*(\d{1,3})",
-    "admission_date": r"^(?:date of admission|admission date|admitted|doa)\s*:\s*"
-    + DATE,
-    "discharge_date": r"^(?:date of discharge|discharge date|discharged|dod)\s*:\s*"
-    + DATE,
-    "diagnosis": r"^(?:final |primary )?diagnosis\s*:\s*(.+?)(?:\s*\([^)]*\))?$",
-    "bill_number": r"^(?:bill|invoice)\s*(?:no\.?|number|#)\s*:?\s*([\w/-]+)",
-    "dob": r"^dob\s*:\s*" + DATE,
-    "policy": r"^policy(?:\s+(?:number|no\.?))?\s*:\s*([\w/-]{4,})",
-    "plan": r"^plan\s*:\s*(.+)",
-    "insured": r"^sum insured\s*:\s*(?:rs\.?|inr|₹)?\s*([\d,]+)",
-}
-MONEY = r"^\W*([A-Za-z][A-Za-z &()/'\-]*?)[ .:~©;]*\s+(?:Rs\.?|INR|₹)?\s*(\d[\d, ]*(?:\.\s*\d{2})?)\.?\s*$"
-ROOM = r"^room\s*:\s*(.*?)\s*@\s*(?:rs\.?|inr|₹)?\s*([\d,]+)\s*/day\s*[x×]\s*(\d+)"
+from dateutil.relativedelta import relativedelta
+
+from app.vocabulary import (
+    DEDUCTION,
+    ICU,
+    LABELS,
+    NO_COLON_NEEDED,
+    OTHER_LABELS,
+    PAGE_KINDS,
+    SUBTOTAL,
+    TOTAL,
+    LABEL_WORDS,
+    expense,
+    repair,
+)
+
+DATE = (
+    r"\d{4}[-/]\d{1,2}[-/]\d{1,2}"
+    r"|\d{1,2}[-/. ](?:\d{1,2}|[a-z]{3,9})[-/. ]\d{4}"
+    # A two-digit year is only safe between matching separators.
+    r"|\d{1,2}-\d{1,2}-\d{2}(?![\d/.-])|\d{1,2}/\d{1,2}/\d{2}(?![\d/.-])"
+)
+VALUES = {
+    "patient_name": r"([a-z][a-z .']{2,59})",
+    # Demand "/", "years" or the end after the digits. "31 / F" misread as "3L/F" is an
+    # unreadable age, not evidence that the patient is three years old.
+    "age": r"(\d{1,3})\s*(?:/|y|$)",
+    # "ARN-IP-2¢-487" is a damaged number. Half of it must not pass as the whole.
+    "bill_number": r"([\w/-]*\d[\w/-]*)(?![^\s|,.;:)\]])",
+    "policy": r"([a-z]+[\w/-]*\d[\w/-]*)",
+    "insured_sum": r"(?:rs\.?|inr|₹)?\s*([\d,]+)",
+} | dict.fromkeys(("admission_date", "discharge_date", "dob"), f"({DATE})")
+EVERY_LABEL = "|".join(
+    [f"(?P<{field}>{spelling})" for field, spelling in LABELS.items()] + [OTHER_LABELS]
+)
+ANY_LABEL = re.compile(EVERY_LABEL, re.I)
+# A colon marks a label. So does a value that can only be a date or a number, which is
+# how a sentence such as "admitted on 20 Nov 2026 and discharged on ..." is read.
+COLON_LABEL = re.compile(
+    rf"(?<![\w/])(?:{EVERY_LABEL})(?:\s*\([dmy/. -]+\))?(?:[\s_—|.-]*[:;]|\s+(?={DATE}|\S*\d))",
+    re.I,
+)
+# "Asha Rao, aged 38 years" or "Mr. Asha Rao | 38 Years"
+NAME_AND_AGE = re.compile(
+    r"\W*(?:(?:mr|mrs|ms|master|baby)\b\.?\s*)?([a-z][a-z .']{2,59}?)\s*[,|]\s*"
+    r"(?:aged\s*)?(\d{1,3}) ?y",
+    re.I,
+)
+PLAIN_LABEL = re.compile(rf"\W*({NO_COLON_NEEDED})(?=[\W_])", re.I)
+AMOUNT = r"(?:\d{1,3}(?:, ?\d{2,3})+|\d+)(?:\s?[.,]\s?\d{2}(?!\d))?"
+MONEY_ROW = re.compile(
+    rf"^(.*?[a-z].*?)[\s.:~|_©;-]+(?:rs\.?|inr|₹)?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
+    re.I,
+)
+PAGE_OF = r"\b(?:page|sheet)\s*(\d+)\s*(?:of|/)\s*(\d+)"
+QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})\s+({AMOUNT})$")
+RATE = r"(?:rs\.?|inr|₹)?\s*(?P<rate>[\d,]+(?:\.\d\d)?)(?:/-)?"
+ROOM_RATES = [
+    rf"(?:@|:|rs\.?|inr|₹)\s*{RATE}\s*(?:/|per)\s*day\s*(?:[x×]|for)\s*(?P<days>\d+)",
+    rf"(?P<days>\d+)\s*days?\s*(?:@|at)\s*{RATE}",
+]
+# "18-Nov-2026 RM101 Ward charges": the date and the item code are not the expense.
+DATE_AND_CODE = re.compile(rf"^(?:{DATE})\s+(?:[a-z0]{{1,4}}\d{{2,5}}\s+)?", re.I)
 
 
 def normalize(value):
-    return re.sub(r"\W+", "", str(value)).casefold()
+    return re.sub(r"[\W_]+", "", str(value)).casefold()
 
 
 def parse_date(raw):
-    a, b, c = map(int, re.split("[-/]", raw))
-    return (date(a, b, c) if a > 999 else date(c, b, a)).isoformat()
+    parts = re.split(r"[-/. ]", raw)
+    if len(parts[0]) == 4:
+        return date(*map(int, parts)).isoformat()
+    year = int(parts[2])
+    if year < 100:
+        # "65" can only be a birth year, because no claim lies in the future.
+        year += 2000 if 2000 + year <= date.today().year else 1900
+    if parts[1].isdigit():
+        return date(year, int(parts[1]), int(parts[0])).isoformat()
+    text = f"{parts[0]} {parts[1][:3]} {year}"
+    return datetime.strptime(text, "%d %b %Y").date().isoformat()
+
+
+def number(raw):
+    raw = raw.replace(" ", "")
+    # "1,200,00" is a decimal point read as a comma.
+    if re.search(r",\d\d$", raw) and "." not in raw:
+        raw = raw[:-3] + "." + raw[-2:]
+    return Decimal(raw.replace(",", ""))
 
 
 def classify(text):
-    for kind, pattern in [
-        ("bill", r"final bill|invoice|bill no|particulars.*amount"),
-        ("discharge", r"discharge summary|date of admission|diagnosis:"),
-        ("id", r"sum insured|member id|starr health insurance"),
-        ("prescription", r"prescription|\brx\b|mbbs"),
-    ]:
+    for kind, pattern in PAGE_KINDS:
         if re.search(pattern, text, re.I):
             return kind
     return "other"
 
 
+def labelled_values(text):
+    """Yield (field, value) pairs, including both halves of a two-column header."""
+    if match := re.match(r"\W*[a-z]{6,}\s*[:;]", text, re.I):
+        text = repair(match[0], LABEL_WORDS) + text[match.end() :]
+    marks = [
+        (m.start(), m.end(), m.lastgroup, m.group()) for m in COLON_LABEL.finditer(text)
+    ]
+    plain = PLAIN_LABEL.match(text)
+    if plain and (not marks or marks[0][0] > plain.start(1)):
+        field = next(f for f, s in LABELS.items() if re.fullmatch(s, plain[1], re.I))
+        marks.insert(0, (plain.start(1), plain.end(1), field, plain[1]))
+    for index, (_, end, field, _) in enumerate(marks):
+        stop = marks[index + 1][0] if index + 1 < len(marks) else len(text)
+        if field:
+            yield field, text[end:stop].strip(" |.:;,_-—~©")
+
+
+def boxed_values(row, below):
+    """A boxed form prints each label above its value. Match the two by left edge."""
+    if ":" in row["text"] + below["text"] or below["y"] - row["y"] > 4 * row["h"]:
+        return
+    for left, label in row.get("cells", []):
+        if match := ANY_LABEL.fullmatch(label.strip(" |:_")):
+            for start, value in below.get("cells", []):
+                value = value.strip(" |:_")
+                near = abs(start - left) <= 2 * row["h"]
+                if match.lastgroup and near and not ANY_LABEL.fullmatch(value):
+                    yield match.lastgroup, value
+
+
+def read_value(field, raw):
+    """Return a clean value, None when it is not usable, or raise on an impossible date."""
+    if field == "diagnosis":
+        # Drop a trailing ICD code such as (H25.9) or [H25.9]. Keep words such as (right eye).
+        return re.sub(r"\s*[(\[][^)\]\s]*\d[^)\]\s]*[)\]]?$", "", raw).strip() or None
+    if field not in VALUES:
+        return raw or None
+    if field == "patient_name":
+        raw = re.sub(r"[^\w\s.']|_", "", raw)
+    if "date" in field:
+        raw = raw.replace("@", "0")  # how OCR sees a slashed zero
+    match = re.match(VALUES[field], raw, re.I)
+    if not match:
+        return None
+    if field.endswith("_date") or field == "dob":
+        return parse_date(match[1])
+    return match[1].strip(" .")
+
+
 def parse(rows, page):
-    kind = classify(" ".join(r["text"] for r in rows))
+    text = " \n ".join(row["text"] for row in rows)
+    kind = classify(text)
     doc = dict(kind=kind, page=page, rows=rows, observations={}, lines=[], issues=[])
     in_table = False
     for index, row in enumerate(rows):
         text = row["text"].strip(" |")
         source = {"page": page, "row": index}
-        for field, pattern in PATTERNS.items():
-            match = re.search(pattern, text, re.I)
-            if not match:
-                continue
-            value = match[1].strip(" |.")
-            if field.endswith("_date") or field == "dob":
-                try:
-                    value = parse_date(value)
-                except ValueError:
+        found = list(labelled_values(text))
+        if match := NAME_AND_AGE.match(text):
+            found += [("patient_name", match[1]), ("age", match[2])]
+        if index + 1 < len(rows):
+            below = rows[index + 1]
+            found += [(*pair, index + 1) for pair in boxed_values(row, below)]
+        for field, raw, *line in found:
+            try:
+                value = read_value(field, raw)
+            except ValueError:
+                # A clear "31/02/2026" is evidence. "19/Now/2026" and "88/12/2026" are ours.
+                clear = row.get("confidence", 100) >= 80
+                if clear and re.match(r"(?:[0-2]?\d|3[01])[-/.](?:0?\d|1[0-2])\b", raw):
                     doc["issues"].append("Invalid calendar date")
-                    continue
-            doc["observations"][field] = dict(value=value, **source)
-        if kind != "bill":
-            continue
-        match = re.search(ROOM, text, re.I)
-        if match:
-            doc["room"] = dict(
-                icu="icu" in match[1].lower(),
-                rate=int(match[2].replace(",", "")),
-                days=int(match[3]),
-                **source,
-            )
-        if re.search("particulars|description.*amount", text, re.I):
-            in_table = True
-            continue
-        money = re.fullmatch(MONEY, text, re.I)
-        if money and (
-            in_table or re.search(r"\.\s*\d\d\.?$|total|room rent", text, re.I)
-        ):
-            label = money[1].strip()
-            number = money[2].replace(" ", "")
-            if re.search(r",\d\d$", number) and "." not in number:
-                number = number[:-3] + "." + number[-2:]
-            amount = Decimal(number.replace(",", ""))
-            if amount != int(amount):
-                doc["issues"].append("Fractional line requires paise review")
-            line = dict(label=label, amount=float(amount), **source)
-            if normalize(label) in ("total", "grandtotal", "nettotal", "totalamount"):
-                doc["total"] = line
-                in_table = False
-                break
-            if not re.match(
-                r"bill|policy|age|date|patient|admitted|discharged", label, re.I
-            ):
-                doc["lines"].append(line)
-        elif in_table and re.search(r"\d", text):
+                continue
+            if value:
+                place = dict(source, row=line[0]) if line else source
+                doc["observations"].setdefault(field, dict(value=value, **place))
+        if kind == "bill" and "total" not in doc:
+            in_table = read_bill_row(doc, text, source, in_table)
+    if kind == "bill":
+        part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
+        doc["part"], doc["pages"] = map(int, part.groups()) if part else (1, 1)
+        if skipped_row(doc) and ("total" not in doc or mismatch(doc)):
             doc["issues"].append("Unreadable bill row")
     return doc
 
 
+def skipped_row(doc):
+    """OCR can drop a faint row entirely. The hole it leaves in the table gives it away."""
+    entries = doc["lines"] + ([doc["total"]] if "total" in doc else [])
+    tops = [doc["rows"][entry["row"]]["y"] for entry in entries]
+    gaps = [below - above for above, below in zip(tops, tops[1:])]
+    return len(gaps) >= 3 and max(gaps) > 1.9 * statistics.median(gaps) > 0
+
+
+def read_bill_row(doc, text, source, in_table):
+    """Add a line, room or total to the bill. Return whether we are inside the table."""
+    if re.search(rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}", text, re.I):
+        room = doc.setdefault("room", dict(icu=False, **source))
+        room["icu"] |= bool(re.search(ICU, text, re.I))
+        for pattern in ROOM_RATES:
+            if match := re.search(pattern, text, re.I):
+                room.update(
+                    rate=float(number(match["rate"])),
+                    days=int(match["days"]),
+                    **source,
+                )
+                break
+    if re.search(
+        r"(?:particulars|description|service|item|charge).*(?:amount|rate|value)"
+        r"|^\W*(?:s\.?\s?)?no\.?\s+(?:particulars|description)\b",
+        text,
+        re.I,
+    ):
+        return True
+    if re.search(PAGE_OF, text, re.I):
+        return in_table
+    money = MONEY_ROW.match(text)
+    if not money:
+        if in_table and re.search(r"\d", text):
+            doc["issues"].append("Unreadable bill row")
+        return in_table
+    label, amount = money[1].strip(" |_.:-"), number(money[2])
+    if re.search(SUBTOTAL, label, re.I):
+        if re.search("brought|b/f", label, re.I):
+            doc["brought"] = float(amount)
+        elif re.search("carried|c/f", label, re.I):
+            doc["total"] = dict(
+                label=label, amount=float(amount), carried=True, **source
+            )
+        return in_table
+    if re.fullmatch(rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*", label, re.I):
+        doc["total"] = dict(label=label, amount=float(amount), **source)
+        return False
+    if re.search(DEDUCTION, label, re.I):
+        doc["issues"].append("Check advance or discount on the bill")
+        return in_table
+    # Before the table only "250.00" or "250/-" can be an expense, never a bare number.
+    if not in_table and not re.search(r"[.,]\s?\d\d$|/\s?\W?\W*$|\d [0Oe]{2}$", text):
+        return in_table
+    if ":" in label:
+        return in_table
+    if columns := QUANTITY_RATE.match(label):
+        quantity, rate = int(columns[2]), number(columns[3])
+        if quantity * rate == amount:
+            label = columns[1]
+            if expense(label) == "room":
+                room = doc.setdefault("room", dict(icu=False, **source))
+                room.update(rate=float(rate), days=quantity, **source)
+    label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
+    # Remove a serial number, even when "7" was read as "is" or "(7 |".
+    label = re.sub(
+        r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", "", label, flags=re.I
+    )
+    label = re.sub(r"[\s\d$.,]{4,}$|\s(?:\d{1,3}|[a-z])$", "", label) or label
+    label = re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
+    if amount != int(amount):
+        doc["issues"].append("Fractional line requires paise review")
+    doc["lines"].append(dict(label=label, amount=float(amount), **source))
+    return True
+
+
+def line_sum(doc):
+    return sum((Decimal(str(line["amount"])) for line in doc["lines"]), Decimal(0))
+
+
 def mismatch(doc):
-    return "total" in doc and sum(
-        Decimal(str(line["amount"])) for line in doc["lines"]
-    ) != Decimal(str(doc["total"]["amount"]))
+    """Less than a rupee is stray ink after the decimal point, not a forged total."""
+    if "total" not in doc or not doc["lines"]:
+        return False
+    expected = line_sum(doc) + Decimal(str(doc.get("brought", 0)))
+    return abs(expected - Decimal(str(doc["total"]["amount"]))) >= 1
+
+
+# Facts a page of each kind must yield before we trust a single reading of it.
+NEEDED = {
+    "bill": ("bill_number", "patient_name"),
+    "discharge": ("patient_name", "admission_date", "discharge_date", "diagnosis"),
+}
+
+
+def confidence(doc, field):
+    item = doc["observations"].get(field)
+    return doc["rows"][item["row"]].get("confidence", 100) if item else 0
+
+
+def complete(doc):
+    if not all(field in doc["observations"] for field in NEEDED[doc["kind"]]):
+        return False
+    if doc["kind"] != "bill":
+        # A diagnosis has no checksum, so ask OCR how sure it was.
+        return confidence(doc, "diagnosis") >= 88 and not doc["issues"]
+    # The checksum of a multi-page bill can only be tested after its pages are joined.
+    joined_later = doc.get("pages", 1) > 1 and "brought" not in doc
+    balanced = doc.get("total") and not mismatch(doc)
+    return bool(doc["lines"] and not doc["issues"] and (balanced or joined_later))
+
+
+def amounts(doc):
+    return [line["amount"] for line in doc["lines"]] + [
+        doc.get("total", {}).get("amount")
+    ]
+
+
+def vote(doc, attempts):
+    """Let readings that found the same rows vote on each amount. A misread digit loses,
+    and paise that differ between readings are speckle. A forged total still disagrees."""
+    peers = [amounts for amounts in attempts if len(amounts) == len(doc["lines"]) + 1]
+    for index, line in enumerate(doc["lines"]):
+        seen = [amounts[index] for amounts in peers]
+        rupees = Counter(int(amount) for amount in seen).most_common(1)[0][0]
+        exact = {amount for amount in seen if int(amount) == rupees}
+        line["amount"] = exact.pop() if len(exact) == 1 else float(rupees)
+    if all(line["amount"].is_integer() for line in doc["lines"]):
+        doc["issues"] = [i for i in doc["issues"] if not i.startswith("Fractional")]
 
 
 def read_document(image, page):
+    """Read once. Re-read at other sizes only when a needed fact is missing or the bill
+    does not add up. A forged total never adds up, so it survives as evidence."""
     from app.pages import read_page
 
     rows, jpeg = read_page(image)
     doc = parse(rows, page)
-    if doc["kind"] == "bill" and (
-        mismatch(doc) or doc["issues"] or not doc.get("total")
+    if doc["kind"] not in NEEDED or complete(doc):
+        return doc, jpeg
+    import cv2
+
+    reads = [(doc, jpeg)]
+    # Erasing ruled lines helps boxed forms but can thin blurred letters. Unerased dots
+    # can read as extra rows, so that reading counts only when it is complete by itself.
+    for scale, erase in (
+        (0.86, True),
+        (1.0, False),
+        (0.74, True),
+        (1.24, True),
+        (0.94, True),
+        (0.68, True),
+        (0.86, False),
     ):
-        import cv2
-
-        # Two independent resamplings must agree on a correction, including the printed total.
-        alternatives = []
-        for scale in (0.86, 0.74, 1.24, 0.94, 0.68):
-            new_rows, new_image = read_page(cv2.resize(image, None, fx=scale, fy=scale))
-            alternatives.append((parse(new_rows, page), new_image))
-
-        def amounts(observation):
-            return [line["amount"] for line in observation["lines"]] + [
-                observation.get("total", {}).get("amount")
-            ]
-
-        attempts = [amounts(doc)] + [amounts(alt) for alt, _ in alternatives]
-        for candidate, other_image in alternatives:
-            if (
-                attempts[1:].count(amounts(candidate)) >= 2
-                and candidate["lines"]
-                and candidate.get("total")
-                and not candidate["issues"]
-            ):
-                if amounts(candidate) != amounts(doc) or doc["issues"]:
-                    doc, jpeg = candidate, other_image
-                break
+        rows, jpeg = read_page(cv2.resize(image, None, fx=scale, fy=scale), erase)
+        again = parse(rows, page)
+        if again["kind"] != doc["kind"] or not (erase or complete(again)):
+            continue
+        reads.append((again, jpeg))
+        if complete(again):
+            break
+    attempts = [amounts(read) for read, _ in reads]
+    if not complete(reads[-1][0]):
+        # Nothing was perfect. Prefer a bill that adds up once its readings have voted.
+        # Otherwise prefer the reading that lost the fewest rows and found most facts.
+        for read, _ in reads:
+            vote(read, attempts)
+        reads.sort(
+            key=lambda read: (
+                complete(read[0]),
+                "total" in read[0],
+                len(read[0]["lines"]),
+                not read[0]["issues"],
+                len(read[0]["observations"]),
+                confidence(read[0], "diagnosis"),
+            )
+        )
+    doc, jpeg = reads[-1]
+    if doc["kind"] == "bill":
         doc["reads"] = attempts
     return doc, jpeg
 
 
-def combine(docs, member, prior_bills):
-    observations = {}
-    issues = []
-    flags = set()
-    bills = {}
+def join_bills(docs):
+    """Count each invoice once: drop repeated pages, append continuation pages."""
+    bills, issues = {}, []
     for doc in docs:
-        for key, item in doc["observations"].items():
-            observations.setdefault(key, []).append(item)
-        issues.extend(doc["issues"])
         if doc["kind"] != "bill":
             continue
-        number = normalize(doc["observations"].get("bill_number", {}).get("value", ""))
-        key = number or doc.get("digest", str(doc["page"]))
-        if not number:
+        serial = normalize(doc["observations"].get("bill_number", {}).get("value", ""))
+        if serial.isdigit():
+            # Bare serial numbers repeat across hospitals. Scope them to the letterhead.
+            serial = normalize(doc["rows"][0]["text"]) + serial
+        unfinished = [key for key, bill in bills.items() if not bill["total"]]
+        if serial not in bills and doc.get("part", 1) > 1 and len(unfinished) == 1:
+            # "Sheet 2 of 2" belongs to the only unfinished bill, whatever its number says.
+            serial = unfinished[0]
+        if not serial:
             issues.append("Verify bill number")
-        if key in bills:
-            if [l["amount"] for l in bills[key]["lines"]] != [
-                l["amount"] for l in doc["lines"]
-            ]:
-                issues.append("Conflicting versions of one invoice")
-            doc["copy_of"] = bills[key]["page"]
+            serial = doc.get("digest", str(doc["page"]))
+        bill = bills.get(serial)
+        if bill is None:
+            bills[serial] = dict(
+                pages=[amounts(doc)],
+                first=doc["page"],
+                lines=list(doc["lines"]),
+                total=doc.get("total"),
+                room=doc.get("room"),
+                issues=list(doc["issues"]),
+            )
+        elif amounts(doc) in bill["pages"]:
+            doc["copy_of"] = bill["first"]
+        elif (
+            bill["total"] is None
+            or bill["total"].get("carried")
+            or not doc.get("total")
+        ):
+            bill["pages"].append(amounts(doc))
+            bill["lines"] += doc["lines"]
+            bill["issues"] += doc["issues"]
+            if doc.get("total") and not doc["total"].get("carried"):
+                bill["total"] = doc["total"]
+            if "rate" not in (bill["room"] or {}):
+                bill["room"] = doc.get("room") or bill["room"]
+        else:
+            issues.append("Conflicting versions of one invoice")
+            doc["copy_of"] = bill["first"]
+    return bills, issues
+
+
+def same_person(name, registered):
+    """Every registered name part must appear, allowing initials and small misreadings."""
+    if SequenceMatcher(None, normalize(name), normalize(registered)).ratio() >= 0.9:
+        return True
+    parts = name.casefold().replace(".", " ").split()
+    return all(
+        any(
+            SequenceMatcher(None, part, wanted).ratio() >= 0.6
+            or (len(part) == 1 and wanted.startswith(part))
+            for part in parts
+        )
+        for wanted in registered.casefold().split()
+    )
+
+
+def other_policy(doc, expected):
+    """A clearly printed different number is evidence. A smudged one is not."""
+    item = doc["observations"].get("policy")
+    if not item or normalize(item["value"]) == normalize(expected):
+        return False
+    shape = [
+        re.sub(r"\d", "9", re.sub(r"[a-z]", "A", normalize(v)))
+        for v in (item["value"], expected)
+    ]
+    return shape[0] == shape[1] or confidence(doc, "policy") >= 80
+
+
+def check_identity(docs, member, admission):
+    """Compare every page with the core record. Return a flag and notes on weak evidence."""
+    mismatched, notes = False, []
+    ages = [
+        int(doc["observations"]["age"]["value"])
+        for doc in docs
+        if "age" in doc["observations"]
+    ]
+    if member and admission:
+        born = date.fromisoformat(member["DateOfBirth"])
+        ages.append(relativedelta(date.fromisoformat(admission), born).years)
+    # One year of slack covers a birthday between booking and admission.
+    if ages and max(ages) - min(ages) > 1:
+        mismatched = True
+    names = [
+        (doc, doc["observations"]["patient_name"])
+        for doc in docs
+        if "patient_name" in doc["observations"]
+    ]
+    if not names:
+        return mismatched, notes
+    reference = member["MemberName"] if member else names[0][1]["value"]
+    for doc, item in names:
+        if same_person(item["value"], reference):
             continue
-        bills[key] = doc
+        confidence = doc["rows"][item["row"]].get("confidence", 100)
+        if doc["kind"] == "prescription" and confidence < 85:
+            doc["identity_note"] = "Unclear handwriting, compare the name with the ID"
+            notes.append(f"Page {doc['page'] + 1}: {doc['identity_note'].lower()}")
+        else:
+            mismatched = True
+    for doc in docs:
+        born = doc["observations"].get("dob", {}).get("value")
+        # A birth date after admission is a misread label, not another person.
+        if member and born and (not admission or born < admission):
+            mismatched |= born != member["DateOfBirth"]
+    return mismatched, notes
+
+
+def combine(docs, member, prior_bills):
+    """Merge all pages of one claim into fields, bill lines, fraud flags and open issues."""
+    flags, notes = set(), []
+    bills, issues = join_bills(docs)
+    for key, bill in bills.items():
+        issues.extend(bill["issues"])
         if key in prior_bills:
             flags.add("duplicate_bill")
-        if mismatch(doc):
-            flags.add("total_mismatch")
-        if not doc.get("total") or not doc["lines"]:
+            notes.append(f"Invoice already claimed under {prior_bills[key]}")
+        if not bill["total"] or bill["total"].get("carried") or not bill["lines"]:
             issues.append("Incomplete invoice")
+        elif mismatch(bill):
+            # Failing to read a row is our problem. It must not become an accusation.
+            if "Unreadable bill row" in bill["issues"]:
+                issues.append("Bill rows could not all be read, so check the total")
+            else:
+                flags.add("total_mismatch")
+
+    observations = {}
+    for doc in docs:
+        issues.extend(i for i in doc["issues"] if doc["kind"] != "bill")
+        for key, item in doc["observations"].items():
+            observations.setdefault(key, []).append(item)
     chosen = {}
+    if member:
+        # Prefer pages that name the insured. Another name still raises its own flag.
+        named = observations.get("patient_name", [])
+        same = [i for i in named if same_person(i["value"], member["MemberName"])]
+        observations["patient_name"] = same or named
     for key, items in observations.items():
+        if not items:
+            continue
         winner = Counter(normalize(i["value"]) for i in items).most_common(1)[0][0]
         chosen[key] = next(i for i in items if normalize(i["value"]) == winner)
-        if key in ("admission_date", "discharge_date", "diagnosis", "dob") and any(
+        if key in ("admission_date", "diagnosis") and any(
             normalize(i["value"]) != winner for i in items
         ):
             issues.append("Conflicting " + key)
@@ -187,84 +535,85 @@ def combine(docs, member, prior_bills):
         for key in ("patient_name", "admission_date", "discharge_date", "diagnosis")
     }
     lines = [line for bill in bills.values() for line in bill["lines"]]
-    fields["total_billed"] = (
-        float(sum(Decimal(str(l["amount"])) for l in lines)) if lines else None
-    )
+    fields["total_billed"] = float(line_sum(dict(lines=lines))) if lines else None
+
+    admission = fields["admission_date"]
+    if "Invalid calendar date" in issues:
+        flags.add("impossible_dates")
+    discharges = observations.get("discharge_date", [])
+    if admission and discharges:
+        possible = [i for i in discharges if i["value"] >= admission]
+        impossible = [i for i in discharges if i["value"] < admission]
+        if impossible:
+            flags.add("impossible_dates")
+            repair_discharge(fields, chosen, notes, possible, impossible, bills)
+        elif len({i["value"] for i in possible}) > 1:
+            issues.append("Conflicting discharge_date")
     if not all(fields.values()):
         issues.append("Missing clinical or billing evidence")
-    admission, discharge = fields["admission_date"], fields["discharge_date"]
-    if (
-        admission
-        and discharge
-        and discharge < admission
-        or "Invalid calendar date" in issues
-    ):
-        flags.add("impossible_dates")
-    for doc in docs:
-        seen = doc["observations"]
-        start = seen.get("admission_date", {}).get("value")
-        end = seen.get("discharge_date", {}).get("value")
-        if start and end and end < start:
-            flags.add("impossible_dates")
-    if admission and discharge == admission:
+    if admission and fields["discharge_date"] == admission:
         issues.append("Verify day care eligibility under 1.1")
-    names = [normalize(i["value"]) for i in observations.get("patient_name", [])]
-    ages = {int(i["value"]) for i in observations.get("age", [])}
+
     if member:
-        registered = normalize(member["MemberName"])
-        names.append(registered)
-        # Resolve OCR confusables only against a corroborating registry identity.
-        current = normalize(fields["patient_name"] or "")
-        if current and current.replace("l", "i") == registered.replace("l", "i"):
+        if fields["patient_name"] and same_person(
+            fields["patient_name"], member["MemberName"]
+        ):
+            # Use the core spelling when the page supports the same person.
             fields["patient_name"] = member["MemberName"]
-            chosen["patient_name"] = {
-                **chosen["patient_name"],
-                "verified_by": "GetPolicy",
-            }
-        if any(
-            i["value"] != member["DateOfBirth"] for i in observations.get("dob", [])
-        ):
-            flags.add("name_age_mismatch")
-        if any(
-            normalize(i["value"]) != normalize(member["PolicyNumber"])
-            for i in observations.get("policy", [])
-        ):
+            chosen["patient_name"]["verified_by"] = "GetPolicy"
+        if any(other_policy(doc, member["PolicyNumber"]) for doc in docs):
             issues.append("Check printed policy number")
-        if admission and admission < member["DateOfBirth"]:
-            flags.add("impossible_dates")
-        if admission and admission < member["FirstPolicyStartDate"]:
+        if admission and admission < max(
+            member["DateOfBirth"], member["FirstPolicyStartDate"]
+        ):
             flags.add("impossible_dates")
     else:
         issues.append("Core membership unavailable")
-    # Prefer bill and discharge identities over a lone, low-confidence handwritten outlier.
-    if member and len(names) >= 4:
-        document_names = []
-        for doc in docs:
-            item = doc["observations"].get("patient_name")
-            if not item:
-                continue
-            value = normalize(item["value"])
-            confidence = doc["rows"][item["row"]].get("confidence", 100)
-            if (
-                doc["kind"] == "prescription"
-                and confidence < 85
-                and names.count(registered) >= 3
-                and SequenceMatcher(None, value, registered).ratio() >= 0.75
-            ):
-                doc["identity_note"] = "Weak prescription spelling, verify against ID"
-                continue
-            document_names.append(value)
-        names = document_names + [registered]
-    if len(ages) > 1 or any(
-        SequenceMatcher(None, a, b).ratio() < 0.82 for a in names for b in names
-    ):
+    mismatched, identity_notes = check_identity(docs, member, admission)
+    if mismatched:
         flags.add("name_age_mismatch")
     return dict(
         fields=fields,
         chosen=chosen,
+        clinical=" · ".join(
+            item["value"]
+            for key in ("diagnosis", "procedure")
+            for item in observations.get(key, [])
+        ),
+        narrative=" · ".join(
+            row["text"]
+            for doc in docs
+            if doc["kind"] == "discharge"
+            for row in doc["rows"]
+        ),
         bill_keys=list(bills),
         lines=lines,
-        rooms=[b["room"] for b in bills.values() if "room" in b],
+        rooms=[bill["room"] for bill in bills.values() if bill["room"]],
         flags=sorted(flags),
         issues=list(dict.fromkeys(issues)),
+        notes=notes + identity_notes,
+    )
+
+
+def repair_discharge(fields, chosen, notes, possible, impossible, bills):
+    """Report the date the evidence supports. The flag stays and the officer sees why."""
+    printed = impossible[0]["value"]
+    stays = [bill["room"] for bill in bills.values() if "days" in (bill["room"] or {})]
+    if possible:
+        chosen["discharge_date"] = possible[0]
+        reason = "another document gives"
+    elif len(stays) == 1:
+        admission = date.fromisoformat(fields["admission_date"])
+        chosen["discharge_date"] = dict(
+            value=(admission + timedelta(days=stays[0]["days"])).isoformat(),
+            page=stays[0]["page"],
+            row=stays[0]["row"],
+        )
+        reason = f"{stays[0]['days']} billed room day(s) support"
+    else:
+        return
+    fields["discharge_date"] = chosen["discharge_date"]["value"]
+    notes.append(
+        f"Page {impossible[0]['page'] + 1} prints discharge {printed}, before admission; "
+        f"{reason} {fields['discharge_date']}"
     )
