@@ -4,20 +4,19 @@
 {%- endmacro %}
 {% block content %}
 <a href="/">‹ Queue</a>
-<div class="top"><h1>{{job.claim_id}}</h1><small>{{job.policy_number}} · {{'Network' if job.network else 'Out of network'}} · {{job.channel}}</small></div>
+<div class="top"><h1>{{job.claim_id}}</h1><small>{{job.policy_number}} · {{'Network' if job.network else 'Out of network'}} · {{channels[job.channel]}}</small></div>
 {% if not t %}<section><h2>{{job.status|title}}</h2><p>{{job.progress}} · Attempt {{job.attempts}} {{job.error_message or ''}}</p></section>
 {% else %}
 <div class="split">
 <div class="ledger">
 <section class="proposal">
-<div class="top"><div><small>Proposed payable</small><h2>{{r.payable_amount|money}}</h2></div><span class="tag {{r.decision}}">{{r.decision|title}}</span></div>
+<div class="top"><div><small>{{'Payable if the questions are cleared' if r.decision=='query' else 'Proposed payable'}}</small><h2>{{r.payable_amount|money}}</h2></div><span class="tag {{r.decision}}">{{r.decision|title}}</span></div>
 <div class="bar"><i style="width:{{100*r.payable_amount/(r.fields.total_billed or 1)}}%"></i></div>
 <div class="top"><a href="#lines">Billed {{r.fields.total_billed|money}}</a><span>Deducted {{((r.fields.total_billed or 0)-r.payable_amount)|money}}</span></div>
-{% for flag in r.fraud_flags %}<p class="alert">{{flag.replace('_',' ')|capitalize}} · Investigate under <a href="#c7.4">§7.4</a></p>{% endfor %}
-{% if 'impossible_dates' in r.fraud_flags %}<p>Check admission and discharge against the summary.</p>{% endif %}
+<p><b>{{t.why}}</b></p>
+{% for flag in r.fraud_flags %}<p class="alert"><b>{{flag.replace('_',' ')|capitalize}}</b> · {{next_steps[flag]}} <a href="#c7.4">§7.4</a></p>{% endfor %}
 {% if 'name_age_mismatch' in r.fraud_flags %}{% for d in t.docs %}<p>{{d.kind|title}} · {% for key in ['patient_name','age','dob'] if key in d.observations %}{{source(d.observations[key],d.observations[key].value)}} {% endfor %}</p>{% endfor %}{% endif %}
-{% if 'duplicate_bill' in r.fraud_flags %}<p>Compare the earlier invoice before release. {% for d in t.docs if d.observations.bill_number %}{{source(d.observations.bill_number,d.observations.bill_number.value)}} {% endfor %}</p>{% endif %}
-<p>{{t.why}}</p>
+{% if 'duplicate_bill' in r.fraud_flags %}<p>Invoice number {% for d in t.docs if d.observations.bill_number %}{{source(d.observations.bill_number,d.observations.bill_number.value)}} {% endfor %}{% if earlier %}· <a href="/review/{{earlier.id}}">Open {{earlier.claim_id}} ↗</a>{% endif %}</p>{% endif %}
 {% for issue in t.issues %}<p class="alert">{{issue}}</p>{% endfor %}
 {% for note in t.notes %}<p>{{note}}</p>{% endfor %}
 {% for d in t.docs if d.total and d.copy_of is not defined %}<p>{{source(d.total,'Printed total ' ~ (d.total.amount|money))}} · Lines {{d.lines|sum(attribute='amount')|money}}</p>{% endfor %}
@@ -35,22 +34,22 @@
 </section>
 <section><h2>Policy evidence</h2>
 <div class="note"><b>Clause reader</b> · {{t.interpretation.state}}
-{% for item in t.interpretation.readings %}<p>{{source(item,item.subject)}} · {{item.answer}} <a href="#c{{item.code}}">§{{item.code}}</a>{% if item.about=='diagnosis' %} · {{'Agrees with the rule' if item.agrees else 'Differs from the rule, which was applied'}}{% else %} · Needs your confirmation{% endif %}</p>{% endfor %}</div>
+{% for item in t.interpretation.readings %}<p>{{source(item,item.subject)}} · {{item.answer}} <a href="#c{{item.code}}">§{{item.code}}</a> · Needs your confirmation</p>{% endfor %}</div>
 {% if t.policy %}<small>{{t.policy.file}}</small>
 {% for code,citation in t.policy.clauses.items() if code in t.needed or code in t.interpretation.readings|map(attribute='code') %}<article id="c{{code}}"><b>§{{code}} · p{{citation.page}}</b> {{citation.text}}</article>{% endfor %}
 <details><summary>Wording fingerprint</summary><small>{{t.policy.sha256}}</small></details>{% endif %}</section>
 <section id="action"><h2>Officer decision</h2>
-{% if job.action %}<b>{{job.action.mode}} · {{job.action.decision|title}} · {{job.action.amount|money}}</b><p>{{job.action.reason}}</p>{% if job.action.adjustment %}<p>Officer adjustment · {{r.payable_amount|money}} {{ "−" if job.action.adjustment<0 else "+" }} {{job.action.adjustment|abs|money}} = {{job.action.amount|money}}</p>{% endif %}
+{% if job.action %}<b>{{job.action.mode}} · {{job.action.decision|title}} · {{job.action.amount|money}}</b><p>{{job.action.officer|default('Officer')|title}} · {{job.action.reason}}</p>{% if job.action.adjustment %}<p>Officer adjustment · {{r.payable_amount|money}} {{ "−" if job.action.adjustment<0 else "+" }} {{job.action.adjustment|abs|money}} = {{job.action.amount|money}}</p>{% endif %}
 {% if writes and job.sync in ['Not sent','Check status'] %}<form method="post" action="/review/{{job.id}}/sync"><button>{{'Send to sandbox' if job.sync=='Not sent' else 'Reconcile again'}}</button></form>{% endif %}
 {% else %}<form method="post" action="/review/{{job.id}}/action">
 <div class="facts"><label>Decision<select name="decision">{% for value in ['approve','partial','reject','query'] %}<option value="{{value}}" {% if r.decision==value %}selected{% endif %}>{{value|title}}</option>{% endfor %}</select></label>
 <label>Amount in rupees<input type="number" name="amount" value="{{r.payable_amount|int}}" required min="0"></label></div>
 <label>Reason for accepting or overriding<textarea name="reason" required minlength="3" maxlength="500"></textarea></label>
 <button>Save officer decision</button></form>{% endif %}
-<p>Core · {{job.sync}}{% if not writes %} · Writes disabled{% endif %}</p>
+<p>Core · {{job.sync}}{% if not writes %} · Sending is switched off{% endif %}</p>
 {% if job.receipt %}<pre>{{job.receipt|tojson(indent=2)}}</pre>{% endif %}</section>
-<section><h2>Activity</h2>{% for e in events %}<p><small>{{e.at.strftime('%d %b %H:%M:%S')}} UTC · {{e.actor}}</small>{{e.message}}</p>{% endfor %}
-<details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{step}} · {{seconds|round(2)}} s</p>{% endfor %}</details></section>
+<section><h2>Activity</h2>{% for e in events %}<p><small>{{e.at|india}} · {{e.actor|title}}</small>{{e.message}}</p>{% endfor %}
+<details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{stages[step]}} · {{seconds|round(2)}} s</p>{% endfor %}</details></section>
 </div>
 <aside id="evidence">
 <section><div class="top"><h2>Source pages</h2><a id="original" target="_blank" rel="noopener" href="/review/{{job.id}}/page/0">Full size ↗</a></div>

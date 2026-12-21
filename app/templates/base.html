@@ -2,5 +2,5 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Starr Health · Claims desk</title><link rel="stylesheet" href="/static/desk.css">
 {% if refresh %}<meta name="poll" content="4">{% endif %}<link rel="icon" href="/static/star.svg"></head>
-<body><header><a href="/" class="brand"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path fill="#70e1c5" d="M13 0h6v11l9-6 3 5-10 6 10 6-3 5-9-6v11h-6V21l-9 6-3-5 10-6-10-6 3-5 9 6z"/></svg>Starr Health</a><a href="/">Claims desk</a><span>Officer workspace</span></header>
+<body><header><a href="/" class="brand"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path fill="#70e1c5" d="M13 0h6v11l9-6 3 5-10 6 10 6-3 5-9-6v11h-6V21l-9 6-3-5 10-6-10-6 3-5 9 6z"/></svg>Starr Health</a><a href="/">Claims desk</a><span>{{ request.state.officer|title }}</span></header>
 <main>{% block content %}{% endblock %}</main><script src="/static/desk.js"></script></body></html>

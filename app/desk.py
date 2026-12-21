@@ -4,7 +4,7 @@ import io
 import secrets
 import statistics
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,11 +29,34 @@ from app.database import SessionFactory
 from app.files import MAX_BATCH, MAX_FILE
 from app.jobs import enqueue, log
 from app.models import EvalJob, Event, new_job_id
+from app.rules import indian, rupees
 from app.schemas import Decision, Identifier
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-templates.env.filters["money"] = lambda n: (
-    "₹" + f"{n:,.2f}".removesuffix(".00") if n is not None else "—"
+templates.env.filters["money"] = lambda n: "—" if n is None else "₹" + indian(n)
+INDIA = timezone(timedelta(hours=5, minutes=30))
+templates.env.filters["india"] = lambda at: (
+    at.replace(tzinfo=at.tzinfo or timezone.utc)
+    .astimezone(INDIA)
+    .strftime("%d %b, %H:%M")
+)
+templates.env.globals.update(
+    channels=dict(
+        eval="Received by API", desk="Uploaded here", history="Earlier claim"
+    ),
+    stages=dict(
+        ingest="Reading pages",
+        policy="Core lookup",
+        llm="Clause reader",
+        rules="Rules and checks",
+        download="Downloading files",
+    ),
+    next_steps=dict(
+        duplicate_bill="Compare this invoice with the earlier claim before paying either.",
+        impossible_dates="Ask the hospital to confirm the admission and discharge dates.",
+        total_mismatch="Ask the hospital for a corrected bill. The estimate uses the lines.",
+        name_age_mismatch="Confirm that every page belongs to the insured person.",
+    ),
 )
 security = HTTPBasic(auto_error=False)
 
@@ -44,20 +67,18 @@ def officer(request: Request, credentials=Depends(security)):
         "::1",
         "testclient",
     ) and request.url.hostname in ("127.0.0.1", "localhost", "testserver")
-    if not (local and not config.PUBLIC_BASE_URL and not config.OFFICER_PASSWORD):
-        if (
-            not config.OFFICER_PASSWORD
-            or not credentials
-            or credentials.username != "officer"
-            or not secrets.compare_digest(
-                credentials.password.encode(), config.OFFICER_PASSWORD.encode()
-            )
+    request.state.officer = "officer"
+    if not (local and not config.PUBLIC_BASE_URL and not config.OFFICERS):
+        expected = config.OFFICERS.get(credentials.username) if credentials else None
+        if not expected or not secrets.compare_digest(
+            credentials.password.encode(), expected.encode()
         ):
             raise HTTPException(
                 401,
                 "Officer login required. Reviewers: the test login is in the project README.",
-                headers={"WWW-Authenticate": "Basic"}
+                headers={"WWW-Authenticate": "Basic"},
             )
+        request.state.officer = credentials.username
     if request.method == "POST":
         origin = request.headers.get("origin")
         if (
@@ -97,10 +118,11 @@ def queue(request: Request):
             jobs=jobs,
             refresh=any(j.status in ("queued", "processing") for j in jobs),
             median=round(statistics.median(times) / 60, 1) if times else None,
-            queries=sum(
-                1
-                for j in jobs
-                if j.result and j.result["decision"] == "query" and not j.action
+            waiting=[
+                j for j in jobs if j.result and not j.action and j.channel != "history"
+            ],
+            reading=statistics.median(
+                [sum(j.trace["times"].values()) for j in jobs if j.trace] or [0]
             ),
         ),
     )
@@ -136,13 +158,13 @@ def answer(job, question):
             if any(word in line["label"].lower() for word in words):
                 return dict(
                     source=line,
-                    text=f"{line['label']} · billed ₹{line['amount']:,.0f}, payable ₹{line['payable']:,}. {line['reason']} · §{', '.join(line['codes'])}",
+                    text=f"{line['label']} · billed {rupees(line['amount'])}, payable {rupees(line['payable'])}. {line['reason']} · §{', '.join(line['codes'])}",
                 )
         if cuts:
             largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
             return dict(
                 source=largest,
-                text=f"Largest deduction · {largest['label']} fell from ₹{largest['amount']:,.0f} to ₹{largest['payable']:,}. {largest['reason']} · §{', '.join(largest['codes'])}",
+                text=f"Largest deduction · {largest['label']} fell from {rupees(largest['amount'])} to {rupees(largest['payable'])}. {largest['reason']} · §{', '.join(largest['codes'])}",
             )
     if "total" in text or "billed" in text:
         for doc in trace["docs"]:
@@ -199,6 +221,18 @@ def detail(request, key, question=""):
         events = session.scalars(
             select(Event).where(Event.job == key).order_by(Event.id)
         ).all()
+        # Link the claim that used this invoice first, so both open in one click.
+        named = re.search(
+            r"already claimed under (.+)", "\n".join((job.trace or {}).get("notes", []))
+        )
+        earlier = (
+            named
+            and session.scalars(
+                select(EvalJob)
+                .where(EvalJob.claim_id == named[1], EvalJob.status == "ready")
+                .order_by(EvalJob.created_at)
+            ).first()
+        )
     return templates.TemplateResponse(
         request,
         "review.html",
@@ -207,6 +241,7 @@ def detail(request, key, question=""):
             t=job.trace,
             r=job.result,
             events=events,
+            earlier=earlier,
             refresh=job.status in ("queued", "processing") or job.sync == "Pending",
             question=question,
             reply=answer(job, question) if question and job.trace else None,
@@ -250,6 +285,7 @@ def page_image(key: str, page: int, row: int = -1):
 
 @router.post("/review/{key}/action")
 def action(
+    request: Request,
     key: str,
     decision: Decision = Form(),
     amount: int = Form(ge=0),
@@ -278,6 +314,7 @@ def action(
             amount=amount,
             reason=reason.strip(),
             mode=mode,
+            officer=request.state.officer,
             at=datetime.now(timezone.utc).isoformat(),
             request_id=new_job_id(),
         )
@@ -291,14 +328,14 @@ def action(
         log(
             session,
             job,
-            f"{mode} proposal · {decision} · INR {amount:,} · {reason.strip()}",
-            "officer",
+            f"{mode} proposal · {decision} · {rupees(amount)} · {reason.strip()}",
+            request.state.officer,
         )
     return RedirectResponse(f"/review/{key}", 303)
 
 
 @router.post("/review/{key}/sync")
-def sync(key: str):
+def sync(request: Request, key: str):
     with SessionFactory.begin() as session:
         job = get_job(session, key)
         if (
@@ -309,5 +346,5 @@ def sync(key: str):
         ):
             raise HTTPException(409, "Core push unavailable")
         job.sync = "Pending"
-        log(session, job, "Requested core sync", "officer")
+        log(session, job, "Requested core sync", request.state.officer)
     return RedirectResponse(f"/review/{key}", 303)

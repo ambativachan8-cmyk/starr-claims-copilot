@@ -13,6 +13,7 @@ from app.files import download
 from app.jobs import log
 from app.models import EvalJob
 from app.pipeline import analyze
+from app.rules import rupees
 
 core = Core()
 logger = logging.getLogger("worker")
@@ -23,8 +24,17 @@ def recover():
         for job in session.scalars(
             select(EvalJob).where(EvalJob.status == "processing")
         ):
-            job.status = "queued"
-            log(session, job, "Recovered interrupted analysis")
+            # A claim that keeps bringing the service down must not block the others.
+            stuck = job.attempts >= config.MAX_JOB_ATTEMPTS
+            job.status = "failed" if stuck else "queued"
+            job.progress = "Check documents" if stuck else "Queued"
+            log(
+                session,
+                job,
+                "Stopped after repeated interruptions"
+                if stuck
+                else "Recovered interrupted analysis",
+            )
 
 
 def claim_next_job():
@@ -62,7 +72,14 @@ def process_job(job):
             for n, url in enumerate(job.file_urls, 1):
                 progress(f"Downloading {n} of {len(job.file_urls)}")
                 start = perf_counter()
-                data = download(url)
+                try:
+                    data = download(url)
+                except (httpx.HTTPError, OSError, ValueError) as error:
+                    rejected = isinstance(error, ValueError)
+                    if not rejected and job.attempts < config.MAX_JOB_ATTEMPTS:
+                        raise
+                    # Report the missing file to an officer beside the pages we do have.
+                    data = b""
                 download_seconds += perf_counter() - start
                 yield data
 
@@ -113,7 +130,7 @@ def process_job(job):
         log(
             session,
             current,
-            f"Proposed {result['decision']} · INR {result['payable_amount']:,.0f} · {len(trace['lines'])} lines · {trace['interpretation']['state']}",
+            f"Proposed {result['decision']} · {rupees(result['payable_amount'])} · {len(trace['lines'])} lines · {trace['interpretation']['state']}",
         )
 
 

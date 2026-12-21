@@ -15,7 +15,14 @@ EVAL_HOOK_ENABLED = os.getenv("EVAL_HOOK_ENABLED", "false").lower() == "true"
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 MAX_JOB_ATTEMPTS = int(os.getenv("MAX_JOB_ATTEMPTS", "3"))
 WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "0.5"))
+CORE_URL = os.getenv("CORE_URL") or "https://d1zpa9eaxy19y4.cloudfront.net/core"
 OFFICER_PASSWORD = os.getenv("OFFICER_PASSWORD", "")
+# "asha:secret1,ravi:secret2" gives each officer a login, so the history shows who acted.
+OFFICERS = dict(
+    pair.split(":", 1) for pair in os.getenv("OFFICERS", "").split(",") if ":" in pair
+)
+if OFFICER_PASSWORD:
+    OFFICERS["officer"] = OFFICER_PASSWORD
 SOAP_WRITES = os.getenv("SOAP_WRITES", "false").lower() == "true"
 LOCAL_FIXTURES = os.getenv("LOCAL_FIXTURES", "") if not PUBLIC_BASE_URL else ""
 LLM_ENABLED = os.getenv("LLM_ENABLED", "false").lower() == "true"

@@ -107,7 +107,7 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
         )
         assert client.post(path + "/action", data=data).status_code == 409
         assert client.post(path + "/sync").status_code == 409
-        assert "Median time" in client.get("/").text
+        assert "Median time to decide" in client.get("/").text
     calls = []
     monkeypatch.setattr(config, "SOAP_WRITES", True)
 

@@ -23,6 +23,12 @@ PLANS = {
 # lose up to 1.5% to 5.1 incidentals and mark a 9% loss partial. Between those is a
 # business choice. Confirm it with the client, then change this one number.
 MINOR_EXCLUSIONS = F(5, 100)
+LIMITS = {"4.3": "cataract cap", "1.3": "sum insured", "6.1": "co-pay"}
+DENIALS = {
+    "3.1": "Illness within 30 days of cover starting on {start}",
+    "3.2": "This treatment is covered only 24 months after {start}",
+    "5.2": "This kind of treatment is excluded",
+}
 
 
 @lru_cache
@@ -117,7 +123,14 @@ def room_ratio(bundle, plan_limit, insured):
 
 
 def rupees(value):
-    return f"₹{rounded(value):,}"
+    return "₹" + indian(rounded(value))
+
+
+def indian(value):
+    """1234567.5 becomes 12,34,567.50, the way every Indian bill prints it."""
+    whole, _, paise = f"{value:.2f}".partition(".")
+    whole = re.sub(r"(?<=\d)(?=(?:\d\d)*\d{3}$)", ",", whole)
+    return whole if paise == "00" else f"{whole}.{paise}"
 
 
 def rounded(value):
@@ -127,11 +140,7 @@ def rounded(value):
 def adjudicate(bundle, member, policy, reading=None):
     issues = list(bundle["issues"])
     reading = reading or dict(state="Clause reader not used", readings=[])
-    suggested = {
-        item["subject"]: item
-        for item in reading["readings"]
-        if item["about"] == "expense"
-    }
+    suggested = {item["subject"]: item for item in reading["readings"]}
     fields = bundle["fields"]
     clinical, narrative = bundle["clinical"], bundle.get("narrative", "")
     denied, age = eligibility(fields, clinical, member, narrative)
@@ -162,11 +171,8 @@ def adjudicate(bundle, member, policy, reading=None):
         if not policy:
             reason, value, codes = "Hold until policy verified", F(0), []
         elif denied:
-            reason, value, codes = (
-                "Coverage exclusion or waiting period",
-                F(0),
-                [denied],
-            )
+            reason = DENIALS[denied].format(start=member["FirstPolicyStartDate"])
+            value, codes = F(0), [denied]
         elif kind == "excluded":
             reason, value, codes = "Excluded item", F(0), ["5.1"]
         elif kind == "unknown":
@@ -219,8 +225,8 @@ def adjudicate(bundle, member, policy, reading=None):
         running += line["basis"] * factor
         if factor != 1 and line["basis"]:
             line["reason"] += (
-                f". {rupees(line['basis'])} then carries its {float(factor):.1%} share "
-                "of the limits below"
+                f". {rupees(line['basis'])} × {float(factor):.1%} after the "
+                + " and ".join(LIMITS[step["code"]] for step in steps)
             )
         line.update(
             payable=rounded(running) - before,
@@ -239,13 +245,20 @@ def adjudicate(bundle, member, policy, reading=None):
     )
     only_incidentals = amount == rounded(billed - incidentals)
     if issues or bundle["flags"]:
-        decision, why = "query", "Resolve the listed checks before payment"
+        decision, why = "query", "Resolve the points below before paying"
     elif not amount:
-        decision, why = "reject", "Nothing is payable under the cited clause"
+        decision, why = "reject", lines[0]["reason"] if denied else "Nothing is payable"
     elif only_incidentals and incidentals <= MINOR_EXCLUSIONS * billed:
         decision, why = "approve", "Every covered expense is paid in full"
+        if incidentals:
+            why += f". {rupees(incidentals)} of personal items is not covered"
     else:
-        decision, why = "partial", "A limit, co-pay or large exclusion reduces payment"
+        causes = [step["label"] for step in steps]
+        if ratio < 1:
+            causes.insert(0, "Room above the plan limit")
+        if incidentals:
+            causes.append("Items not covered")
+        decision, why = "partial", "Reduced for: " + ", ".join(causes).lower()
     result = ClaimResult(
         decision=decision,
         payable_amount=amount,

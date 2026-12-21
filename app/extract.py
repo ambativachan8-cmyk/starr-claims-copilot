@@ -7,6 +7,8 @@ Three ideas make this independent of any one hospital's layout:
 3. The printed total is a checksum. It tells us whether we read the bill correctly.
 """
 
+import itertools
+import math
 import re
 import statistics
 from collections import Counter
@@ -68,6 +70,11 @@ MONEY_ROW = re.compile(
     rf"^(.*?[a-z].*?)[\s.:~|_©;-]+(?:rs\.?|inr|₹)?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
     re.I,
 )
+# The same amount standing alone in its own column.
+MONEY_CELL = re.compile(rf"(?:(?:rs\.?|inr|₹)\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
+TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*"
+SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
+UNREADABLE = "Unreadable bill row"
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+)\s*(?:of|/)\s*(\d+)"
 QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})\s+({AMOUNT})$")
 RATE = r"(?:rs\.?|inr|₹)?\s*(?P<rate>[\d,]+(?:\.\d\d)?)(?:/-)?"
@@ -126,20 +133,29 @@ def labelled_values(text):
     for index, (_, end, field, _) in enumerate(marks):
         stop = marks[index + 1][0] if index + 1 < len(marks) else len(text)
         if field:
-            yield field, text[end:stop].strip(" |.:;,_-—~©")
+            yield field, text[end:stop].strip(" |.:;,_-—~©=")
 
 
-def boxed_values(row, below):
-    """A boxed form prints each label above its value. Match the two by left edge."""
-    if ":" in row["text"] + below["text"] or below["y"] - row["y"] > 4 * row["h"]:
-        return
-    for left, label in row.get("cells", []):
-        if match := ANY_LABEL.fullmatch(label.strip(" |:_")):
-            for start, value in below.get("cells", []):
-                value = value.strip(" |:_")
-                near = abs(start - left) <= 2 * row["h"]
-                if match.lastgroup and near and not ANY_LABEL.fullmatch(value):
-                    yield match.lastgroup, value
+def boxed_values(rows, index):
+    """A boxed form prints each label above its value. Match the two by left edge.
+    A side panel shares its rows with the table beside it, so look a few rows down."""
+    row = rows[index]
+    for left, label, _ in row.get("cells", []):
+        match = ANY_LABEL.fullmatch(label.strip(" |_"))
+        if not match or not match.lastgroup:
+            continue
+        for lower, below in enumerate(rows[index + 1 : index + 4], index + 1):
+            if below["y"] - row["y"] > 4 * row["h"]:
+                break
+            column = [
+                value.strip(" |_")
+                for start, value, _ in below.get("cells", [])
+                if abs(start - left) <= 2 * row["h"]
+            ]
+            if column:
+                if ":" not in column[0] and not ANY_LABEL.fullmatch(column[0]):
+                    yield match.lastgroup, column[0], lower
+                break
 
 
 def read_value(field, raw):
@@ -172,9 +188,7 @@ def parse(rows, page):
         found = list(labelled_values(text))
         if match := NAME_AND_AGE.match(text):
             found += [("patient_name", match[1]), ("age", match[2])]
-        if index + 1 < len(rows):
-            below = rows[index + 1]
-            found += [(*pair, index + 1) for pair in boxed_values(row, below)]
+        found += boxed_values(rows, index)
         for field, raw, *line in found:
             try:
                 value = read_value(field, raw)
@@ -192,9 +206,71 @@ def parse(rows, page):
     if kind == "bill":
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
         doc["part"], doc["pages"] = map(int, part.groups()) if part else (1, 1)
+        prove_table(doc)
         if skipped_row(doc) and ("total" not in doc or mismatch(doc)):
-            doc["issues"].append("Unreadable bill row")
+            doc["issues"].append(UNREADABLE)
     return doc
+
+
+def prove_table(doc):
+    """Arithmetic can find the table. When a column of numbers adds up to the total printed
+    below it, those rows are the bill, whatever surrounds them. A forged total proves
+    nothing, so it still fails the later check."""
+    adds_up = (
+        "total" in doc and doc["lines"] and not doc["issues"] and not mismatch(doc)
+    )
+    numbers = [
+        (right, index, number(match[1]))
+        for index, row in enumerate(doc["rows"])
+        for _, text, right in row.get("cells", [])
+        if (match := MONEY_CELL.fullmatch(text))
+    ]
+    for last, (edge, total_row, total) in enumerate(numbers):
+        if "total" in doc and doc["total"]["row"] != total_row:
+            continue
+        # Text from a side panel can share the row, so test each piece on its own.
+        label = next(
+            (
+                text
+                for _, text, right in doc["rows"][total_row]["cells"]
+                if right < edge
+                and re.fullmatch(TOTAL_LABEL, text.strip(" .:~|=-_"), re.I)
+            ),
+            None,
+        )
+        height = doc["rows"][total_row]["h"]
+        column = [
+            entry for entry in numbers[:last] if abs(entry[0] - edge) <= 1.5 * height
+        ]
+        if not label:
+            continue
+        for start in range(len(column) - 2):
+            if sum(value for *_, value in column[start:]) == total:
+                lines = [
+                    named_line(doc, index, right, value)
+                    for right, index, value in column[start:]
+                ]
+                # Its names replace ours only when every one is a known expense, because
+                # a side panel can otherwise leak into a name.
+                known = recognised(dict(lines=lines)) == len(lines)
+                if known or (not adds_up and all(line["label"] for line in lines)):
+                    place = dict(page=doc["page"], row=total_row)
+                    doc["lines"] = lines
+                    doc["total"] = dict(label=label, amount=float(total), **place)
+                    doc["issues"] = [i for i in doc["issues"] if i != UNREADABLE]
+                return
+
+
+def named_line(doc, index, edge, amount):
+    """The expense is the nearest known wording to the left of its amount."""
+    words = [
+        SERIAL.sub("", text).strip(" |_.:-")
+        for _, text, right in reversed(doc["rows"][index]["cells"])
+        if right < edge and re.search(r"[a-z]{2}", text, re.I)
+    ]
+    known = [text for text in words if expense(text) != "unknown"]
+    label = (known or words or [""])[0]
+    return dict(label=label, amount=float(amount), page=doc["page"], row=index)
 
 
 def skipped_row(doc):
@@ -230,7 +306,7 @@ def read_bill_row(doc, text, source, in_table):
     money = MONEY_ROW.match(text)
     if not money:
         if in_table and re.search(r"\d", text):
-            doc["issues"].append("Unreadable bill row")
+            doc["issues"].append(UNREADABLE)
         return in_table
     label, amount = money[1].strip(" |_.:-"), number(money[2])
     if re.search(SUBTOTAL, label, re.I):
@@ -241,7 +317,7 @@ def read_bill_row(doc, text, source, in_table):
                 label=label, amount=float(amount), carried=True, **source
             )
         return in_table
-    if re.fullmatch(rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*", label, re.I):
+    if re.fullmatch(TOTAL_LABEL, label, re.I):
         doc["total"] = dict(label=label, amount=float(amount), **source)
         return False
     if re.search(DEDUCTION, label, re.I):
@@ -261,9 +337,7 @@ def read_bill_row(doc, text, source, in_table):
                 room.update(rate=float(rate), days=quantity, **source)
     label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
     # Remove a serial number, even when "7" was read as "is" or "(7 |".
-    label = re.sub(
-        r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", "", label, flags=re.I
-    )
+    label = SERIAL.sub("", label)
     label = re.sub(r"[\s\d$.,]{4,}$|\s(?:\d{1,3}|[a-z])$", "", label) or label
     label = re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
     if amount != int(amount):
@@ -296,7 +370,17 @@ def confidence(doc, field):
     return doc["rows"][item["row"]].get("confidence", 100) if item else 0
 
 
+def recognised(doc):
+    """Amounts prove themselves by adding up. Expense names do not, so count known ones."""
+    return sum(expense(line["label"]) != "unknown" for line in doc["lines"])
+
+
 def complete(doc):
+    """Nothing is left that another reading could improve."""
+    return settled(doc) and recognised(doc) == len(doc["lines"])
+
+
+def settled(doc):
     if not all(field in doc["observations"] for field in NEEDED[doc["kind"]]):
         return False
     if doc["kind"] != "bill":
@@ -314,10 +398,28 @@ def amounts(doc):
     ]
 
 
+def balancing(peers):
+    """ "250" was read as "258" once. If only one mix of amounts that were really read adds
+    up to a total that every reading agrees on, that mix is what the page says."""
+    totals = {peer[-1] for peer in peers}
+    choices = [sorted(set(seen)) for seen in zip(*(peer[:-1] for peer in peers))]
+    if len(totals) != 1 or None in totals or math.prod(map(len, choices)) > 5000:
+        return None
+    total = totals.pop()
+    found = [
+        mix for mix in itertools.product(*choices) if abs(sum(mix) - total) < 0.005
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def vote(doc, attempts):
     """Let readings that found the same rows vote on each amount. A misread digit loses,
     and paise that differ between readings are speckle. A forged total still disagrees."""
     peers = [amounts for amounts in attempts if len(amounts) == len(doc["lines"]) + 1]
+    if proven := balancing(peers):
+        for line, amount in zip(doc["lines"], proven):
+            line["amount"] = amount
+        return
     for index, line in enumerate(doc["lines"]):
         seen = [amounts[index] for amounts in peers]
         rupees = Counter(int(amount) for amount in seen).most_common(1)[0][0]
@@ -365,7 +467,8 @@ def read_document(image, page):
             vote(read, attempts)
         reads.sort(
             key=lambda read: (
-                complete(read[0]),
+                settled(read[0]),
+                recognised(read[0]),
                 "total" in read[0],
                 len(read[0]["lines"]),
                 not read[0]["issues"],
@@ -421,7 +524,12 @@ def join_bills(docs):
             if "rate" not in (bill["room"] or {}):
                 bill["room"] = doc.get("room") or bill["room"]
         else:
-            issues.append("Conflicting versions of one invoice")
+            same_total = doc["total"]["amount"] == bill["total"]["amount"]
+            if not same_total or mismatch(doc) == mismatch(bill):
+                issues.append("Conflicting versions of one invoice")
+            elif mismatch(bill):
+                # Same number and total. The copy that adds up is the one we read well.
+                bill.update({key: doc[key] for key in ("lines", "issues")})
             doc["copy_of"] = bill["first"]
     return bills, issues
 
@@ -478,9 +586,9 @@ def check_identity(docs, member, admission):
     for doc, item in names:
         if same_person(item["value"], reference):
             continue
-        confidence = doc["rows"][item["row"]].get("confidence", 100)
-        if doc["kind"] == "prescription" and confidence < 85:
-            doc["identity_note"] = "Unclear handwriting, compare the name with the ID"
+        if confidence(doc, "patient_name") < 85:
+            # "ACE SEY" on a smudged page is our failure to read, not another person.
+            doc["identity_note"] = "Unclear name, compare it with the ID"
             notes.append(f"Page {doc['page'] + 1}: {doc['identity_note'].lower()}")
         else:
             mismatched = True

@@ -56,8 +56,14 @@ def even_light(gray):
     """Divide by the estimated blank paper so a shadow does not read as ink."""
     # Median first, otherwise speckle makes the paper look brighter than it is.
     paper = cv2.dilate(cv2.medianBlur(gray, 5), np.ones((15, 15), np.uint8))
-    smooth = cv2.GaussianBlur(gray, (3, 3), 0)
-    return cv2.divide(smooth, cv2.medianBlur(paper, 31), scale=255)
+    paper = cv2.medianBlur(paper, 31)
+    # A printed black band is not a shadow. Compare with the paper of the wider area, or
+    # its white lettering is lost. The wider view is taken small because it is slow.
+    wide = cv2.resize(paper, None, fx=1 / 8, fy=1 / 8, interpolation=cv2.INTER_AREA)
+    wide = cv2.medianBlur(wide, 41)
+    wide = cv2.resize(wide, (gray.shape[1], gray.shape[0]))
+    paper = np.maximum(paper, (wide * 0.5).astype(np.uint8))
+    return cv2.divide(cv2.GaussianBlur(gray, (3, 3), 0), paper, scale=255)
 
 
 def straighten(gray):
@@ -84,9 +90,15 @@ def flip_dark_bands(gray):
     dark = cv2.threshold(gray, 110, 255, cv2.THRESH_BINARY_INV)[1]
     solid = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((9, 25), np.uint8))
     band = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((24, 160), np.uint8))
-    # A real band is mostly ink. Dense bold text closes up too, but is mostly paper.
-    share = cv2.blur((gray < 110).astype(np.float32), (161, 25))
-    return np.where((band > 0) & (share > 0.55), 255 - gray, gray).astype(np.uint8)
+    flipped = gray.copy()
+    count, labels = cv2.connectedComponents(band)
+    for index in range(1, count):
+        inside = labels == index
+        # A real band is mostly ink. Dense bold text closes up too, but is mostly paper.
+        if (gray[inside] < 110).mean() > 0.55:
+            # Stretch the contrast so the inverted grey becomes white paper.
+            flipped[inside] = np.clip((255.0 - gray[inside]) * 1.6, 0, 255)
+    return flipped
 
 
 def erase_rules(gray):
@@ -111,16 +123,16 @@ def erase_rules(gray):
 
 
 def cells(words):
-    """Split a row at wide gaps, keeping each part's left edge, to follow boxed forms."""
+    """Split a row at wide gaps. Keep each part's left and right edge to follow columns."""
     parts, end = [], None
     height = sorted(int(w["height"]) for w in words)[len(words) // 2]
     for word in words:
         left = int(word["left"])
         if end is None or left - end > 1.5 * height:
-            parts.append([left, word["text"]])
+            parts.append([left, word["text"], 0])
         else:
             parts[-1][1] += " " + word["text"]
-        end = left + int(word["width"])
+        end = parts[-1][2] = left + int(word["width"])
     return parts
 
 
@@ -156,7 +168,7 @@ def ocr(gray, erase=True):
         [TESSERACT, "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
         input=cv2.imencode(".png", clean)[1].tobytes(),
         capture_output=True,
-        timeout=25,
+        timeout=90,
         check=True,
         env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )

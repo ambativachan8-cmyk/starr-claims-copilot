@@ -80,19 +80,20 @@ def judged(bill):
 
 def test_reader_prices_an_unknown_line_but_a_human_decides(monkeypatch):
     bill = BILL.replace("Pharmacy", "Physiotherapy")
-    sent = reader(monkeypatch, "covered", "illness")
+    sent = reader(monkeypatch, "covered")
     result, trace = judged(bill)
     assert result["payable_amount"] == 15300
     assert result["decision"] == "query"
-    assert trace["interpretation"]["readings"][1]["agrees"]
-    assert "Example Person" not in " ".join(sent)
+    assert trace["interpretation"]["readings"][0]["code"] == "4.2"
+    assert len(sent) == 1 and "Example Person" not in sent[0]
 
 
 def test_reader_cannot_invent_an_option_or_override_a_rule(monkeypatch):
-    reader(monkeypatch, "pay in full", "specific")
+    reader(monkeypatch, "pay in full")
     result, trace = judged(BILL.replace("Pharmacy", "Physiotherapy"))
     assert result["decision"] == "query" and result["payable_amount"] == 10800
-    reader(monkeypatch, "specific")
+    # A bill the rules already understand never reaches the model.
+    sent = reader(monkeypatch)
     result, trace = judged(BILL)
     assert (result["decision"], result["payable_amount"]) == ("partial", 15300)
-    assert not trace["interpretation"]["readings"][0]["agrees"]
+    assert not sent

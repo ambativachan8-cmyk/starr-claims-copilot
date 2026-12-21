@@ -23,8 +23,10 @@ def target(value):
         and parsed.hostname == "127.0.0.1"
     ):
         return httpx.URL(value), {}
-    if parsed.scheme != "https" or parsed.port not in (None, 443):
-        raise ValueError("HTTPS required")
+    # The sender chose the link. We insist on a public address, never our own network.
+    if (parsed.scheme, parsed.port or 443) not in (("https", 443), ("http", 80)):
+        if (parsed.scheme, parsed.port) != ("http", None):
+            raise ValueError("Standard web address required")
     url = httpx.URL(value)
     if url.host != parsed.hostname:
         raise ValueError("Ambiguous host")
@@ -32,6 +34,8 @@ def target(value):
         ipaddress.ip_address(r[4][0])
         for r in socket.getaddrinfo(url.host, 443, type=socket.SOCK_STREAM)
     ]
+    # Many small servers have no IPv6 route, so try IPv4 first.
+    addresses.sort(key=lambda address: address.version)
     if not addresses or any(not a.is_global or a.is_multicast for a in addresses):
         raise ValueError("Public address required")
     return url.copy_with(host=str(addresses[0])), dict(

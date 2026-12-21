@@ -1,5 +1,6 @@
 """Each test pins a defect found on 22 Dec by attacking our own baseline."""
 
+import copy
 import io
 
 import cv2
@@ -11,7 +12,7 @@ from PIL import Image
 
 from app import files, worker
 from app.database import SessionFactory, create_tables
-from app.extract import amounts, combine, mismatch, parse, vote
+from app.extract import amounts, combine, join_bills, mismatch, parse, vote
 from app.jobs import enqueue
 from app.models import EvalJob
 from app.pages import read_page, render
@@ -298,3 +299,111 @@ def test_accident_wording():
     assert decide(summary=fell, **first_month).decision == "partial"
     kidney = SUMMARY.replace("Pneumonia", "Acute kidney injury")
     assert decide(summary=kidney, **first_month).decision == "reject"
+
+
+def test_table_is_proven_by_its_total():
+    """A side panel shares every row with the table, and one row hides its heading."""
+
+    def row(y, *cells):
+        text = " ".join(cell[1] for cell in cells)
+        return dict(text=text, y=y, h=20, confidence=95, cells=[list(c) for c in cells])
+
+    rows = [
+        row(0, (400, "Final Bill", 600)),
+        row(40, (40, "Date discharged", 200)),
+        row(60, (400, "Ward rent", 560), (900, "4,000.00", 1000)),
+        row(80, (40, "26/Nov/2026", 180), (400, "Nursing", 500), (920, "800.00", 1000)),
+        row(
+            120,
+            (40, "58 yrs, Male", 180),
+            (400, "Syringes", 500),
+            (920, "200.00", 1000),
+        ),
+        row(
+            160,
+            (40, "Accommodation", 190),
+            (400, "AMOUNT BILLED.", 600),
+            (880, "Rs. 5,000.00", 1000),
+        ),
+    ]
+    doc = parse(rows, 0)
+    assert [(line["label"], line["amount"]) for line in doc["lines"]] == [
+        ("Ward rent", 4000),
+        ("Nursing", 800),
+        ("Syringes", 200),
+    ]
+    assert doc["total"]["amount"] == 5000 and not doc["issues"]
+    assert doc["observations"]["discharge_date"]["value"] == "2026-11-26"
+    # The same table under a forged total must stay a mismatch.
+    rows[-1] = row(160, (400, "AMOUNT BILLED", 600), (870, "Rs. 15,000.00", 1000))
+    assert mismatch(parse(rows, 0))
+
+
+def test_total_chooses_between_readings():
+    from app.extract import balancing
+
+    reads = [[4000, 258, 4250], [4008, 250, 4250], [4000, 258, 4250]]
+    assert balancing(reads) == (4000, 250)
+    assert balancing([[4000, 258, 9000], [4008, 250, 9000]]) is None
+    # Two mixes fit, so neither is proven.
+    assert balancing([[1, 2, 3], [2, 1, 3]]) is None
+
+
+def test_white_on_black_total_survives_light_correction():
+    image = photo(BILL)
+    height, width = image.shape
+    band = np.full((70, width), 25, np.uint8)
+    cv2.putText(band, "AMOUNT BILLED  Rs. 29,500.00", (70, 48), 0, 1.3, 255, 3)
+    page = np.vstack([image[: height - 70], band])
+    text = " ".join(row["text"] for row in read_page(page)[0])
+    assert "BILLED" in text and "29,500" in text
+
+
+def test_dead_link_and_broken_page_reach_an_officer(monkeypatch):
+    good = io.BytesIO()
+    Image.fromarray(photo(BILL)).save(good, "PNG")
+    create_tables()
+    key = enqueue("DEAD-1", "P", True, ["https://a.example/1", "https://a.example/2"])
+
+    def download(url):
+        if url.endswith("2"):
+            raise httpx.ConnectError("gone")
+        return good.getvalue()
+
+    monkeypatch.setattr(worker, "download", download)
+    monkeypatch.setattr(worker.core, "policy", lambda number: MEMBER)
+    for _ in range(3):
+        while (job := worker.claim_next_job()) and job.id != key:
+            pass
+        try:
+            worker.process_job(job)
+        except httpx.ConnectError:
+            with SessionFactory.begin() as session:
+                session.get(EvalJob, key).status = "queued"
+    with SessionFactory() as session:
+        job = session.get(EvalJob, key)
+        assert (job.status, job.attempts) == ("ready", 3)
+        assert job.result["decision"] == "query"
+        assert "File 2 could not be read" in job.trace["issues"]
+
+
+def test_claim_that_keeps_crashing_the_service_is_stopped():
+    create_tables()
+    key = enqueue("CRASH-1", "P", True, ["https://a.example/1"])
+    with SessionFactory.begin() as session:
+        job = session.get(EvalJob, key)
+        job.status, job.attempts = "processing", 3
+    worker.recover()
+    with SessionFactory() as session:
+        assert session.get(EvalJob, key).status == "failed"
+
+
+def test_blurred_copy_of_an_invoice_is_not_a_conflict():
+    clear, blurred = documents(BILL, BILL)
+    blurred["lines"][0]["amount"] += 8
+    for pages in ([clear, blurred], [blurred, clear]):
+        bills, issues = join_bills(copy.deepcopy(pages))
+        assert not issues and not mismatch(*bills.values())
+    # A different printed total is a real conflict, however well each copy adds up.
+    blurred["total"]["amount"] += 500
+    assert join_bills([clear, blurred])[1]

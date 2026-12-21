@@ -7,9 +7,10 @@ from xml.etree import ElementTree as XML
 import httpx
 from defusedxml.ElementTree import fromstring
 
+from app import config
+
 SOAP = "http://schemas.xmlsoap.org/soap/envelope/"
 NS = "http://starrhealth.example/core/v1"
-ENDPOINT = "https://d1zpa9eaxy19y4.cloudfront.net/core"
 
 
 class CoreFault(Exception):
@@ -30,7 +31,7 @@ class Core:
         for key, value in fields.items():
             XML.SubElement(method, key).text = str(value)
         response = self.client.post(
-            ENDPOINT,
+            config.CORE_URL,
             content=XML.tostring(envelope),
             headers={
                 "Content-Type": "text/xml; charset=utf-8",

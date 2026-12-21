@@ -2,8 +2,11 @@
 
 import hashlib
 import os
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
+
+import cv2
 
 from app import config
 from app.extract import combine, read_document
@@ -19,6 +22,16 @@ READERS = min(4, os.cpu_count() or 1)
 def timed(work):
     start = perf_counter()
     return work(), perf_counter() - start
+
+
+def read_safely(page):
+    """One page that breaks the reader must not cost the officer the whole claim."""
+    index, gray = page
+    try:
+        return *read_document(gray, index), True
+    except (OSError, ValueError, cv2.error, subprocess.SubprocessError):
+        blank = dict(kind="other", page=index, rows=[], observations={}, lines=[])
+        return blank | dict(issues=[]), cv2.imencode(".jpg", gray)[1].tobytes(), False
 
 
 def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
@@ -45,13 +58,17 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
     # The slow core lookup shares the wait instead of adding to it.
     with ThreadPoolExecutor(READERS + 1) as pool:
         membership = pool.submit(timed, lookup)
-        reads = pool.map(read_document, [page[2] for page in pages], range(len(pages)))
-        for (file_index, number, _), (doc, jpeg) in zip(pages, reads):
+        reads = pool.map(read_safely, enumerate(page[2] for page in pages))
+        for (file_index, number, _), (doc, jpeg, readable) in zip(pages, reads):
+            if not readable:
+                unreadable.append(f"File {file_index}, page {number} could not be read")
             progress(f"Read page {len(docs) + 1} of {len(pages)}")
             save_image(len(docs), jpeg)
             digest = hashlib.sha256(jpeg).hexdigest()
             doc.update(file=file_index, number=number, digest=digest)
             docs.append(doc)
+        if not any(doc["rows"] for doc in docs):
+            raise ValueError("No readable page")
         times["ingest"] = perf_counter() - start
         progress("Checking membership")
         member, times["policy"] = membership.result()
