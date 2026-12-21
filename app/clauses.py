@@ -28,17 +28,18 @@ def interpret(trace):
     else:
         return {"state": "No supported clause question"}
     choices = {
-        "4.1": "Apply the daily room limit",
-        "4.2": "Check the proportional rule and its exceptions",
+        "4.1": "Cap room rent at the daily limit",
+        "4.2": "Reduce in the room rent proportion"
+        if kind == "linked"
+        else "Leave this expense unchanged",
         "5.1": "Exclude the listed non-payable item",
     }
     if not choices.keys() <= clauses.keys():
         return {"state": "Policy text incomplete"}
     excerpts = "\n".join(k + " " + clauses[k]["text"] for k in choices)
-    question = (
-        f"Which clause explicitly mentions {item}? Reply only with the clause number."
-    )
-    schema = {"type": "string", "enum": list(choices)}
+    question = f"If room rent exceeds the plan limit, how should the officer treat {item}? Choose a supported action with its clause."
+    options = {f"{code} {action}": code for code, action in choices.items()}
+    schema = {"type": "string", "enum": list(options)}
     try:
         response = httpx.post(
             "http://127.0.0.1:8091/completion",
@@ -47,12 +48,13 @@ def interpret(trace):
                 "json_schema": schema,
                 "temperature": 0,
                 "seed": 7,
-                "n_predict": 14,
+                "n_predict": 32,
             },
             timeout=15,
             trust_env=False,
         )
-        code = json.loads(response.raise_for_status().json()["content"])
+        answer = json.loads(response.raise_for_status().json()["content"])
+        code = options.get(answer)
         if code != expected or item not in clauses[code]["text"].lower():
             return {
                 "state": "Model suggestion discarded · citation mismatch",

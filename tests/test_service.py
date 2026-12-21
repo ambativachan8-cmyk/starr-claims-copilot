@@ -1,0 +1,162 @@
+"""Exercise the entire officer path with an invented two-page PDF plus one image."""
+
+import time
+import pytest
+import pymupdf
+from fastapi.testclient import TestClient
+
+from app import config, worker
+from app.database import SessionFactory
+from app.files import target
+from app.main import app
+from app.models import EvalJob
+from tests.test_rules import BILL, SUMMARY, MEMBER
+
+
+def make_pdf(texts):
+    with pymupdf.open() as doc:
+        for text in texts:
+            page = doc.new_page()
+            page.insert_text((60, 70), text, fontsize=16, lineheight=1.65)
+        return doc.tobytes(), page.get_pixmap().tobytes()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1",
+        "https://[::1]/",
+        "https://127.0.0.1/",
+        "https://169.254.169.254/",
+        "https://10.0.0.2",
+        "https://x@example.org",
+    ],
+)
+def test_reject_nonpublic_urls(url):
+    with pytest.raises(ValueError):
+        target(url)
+
+
+def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
+    pdf, _ = make_pdf([SUMMARY, BILL])
+    _, photo = make_pdf(["Prescription\nRx example"])
+    policy, _ = make_pdf(
+        [
+            "1. Definitions\n2.1 Covered inpatient care.\n4.1 Room limit.\n4.2 Nursing charges.\n5.1 Gloves.\n6.1 Co-pay."
+        ]
+    )
+    (tmp_path / "smart_policy_wording.pdf").write_bytes(policy)
+    monkeypatch.setattr(config, "POLICIES", str(tmp_path))
+    monkeypatch.setattr(worker.core, "policy", lambda number: MEMBER)
+    with TestClient(app) as client:
+        response = client.post(
+            "/upload",
+            data={"claim": "TRAIN-91", "policy": "S-123"},
+            files=[("files", ("random.pdf", pdf)), ("files", ("other.png", photo))],
+        )
+        assert response.status_code == 200
+        path = response.url.path
+        key = path.split("/")[-1]
+        for _ in range(200):
+            with SessionFactory() as session:
+                record = session.get(EvalJob, key)
+            if record.status in ("ready", "failed"):
+                break
+            time.sleep(0.1)
+        assert record.status == "ready", record.error_message
+        assert len(record.trace["docs"]) == 3
+        assert record.result["payable_amount"] == 15300, record.trace["issues"]
+        assert record.trace["lines"][0]["page"] == 1
+        assert record.trace["policy"]["clauses"]["4.2"]["text"] == "Nursing charges."
+        assert "₹15,300" in client.get(path).text
+        assert (
+            client.get(path + "/page/1?row=1").content
+            != client.get(path + "/page/1").content
+        )
+        assert (
+            "Largest deduction"
+            in client.post(path + "/ask", data={"question": "Why this payment?"}).text
+        )
+        assert (
+            "couldn"
+            in client.post(path + "/ask", data={"question": "unrelated geography"}).text
+        )
+        data = {
+            "decision": "query",
+            "amount": 15300,
+            "reason": "Verify original receipt",
+        }
+        assert (
+            client.post(
+                path + "/action", data=data, headers={"origin": "https://other.example"}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(path + "/action", data={**data, "reason": "   "}).status_code
+            == 422
+        )
+        saved = client.post(path + "/action", data=data)
+        assert (
+            "Overrode proposal" in saved.text
+            and "Verify original receipt" in saved.text
+        )
+        assert client.post(path + "/action", data=data).status_code == 409
+        assert client.post(path + "/sync").status_code == 409
+        assert "Median time" in client.get("/").text
+    calls = []
+    monkeypatch.setattr(config, "SOAP_WRITES", True)
+
+    def push(claim, action):
+        calls.append(action["request_id"])
+        return {"ReferenceNumber": "TEST"}
+
+    monkeypatch.setattr(worker.core, "push", push)
+    for reference, expected in [("OTHER", "Check status"), ("TEST", "Reconciled")]:
+        monkeypatch.setattr(
+            worker.core,
+            "status",
+            lambda claim: dict(
+                ReferenceNumber=reference, Status="DECIDED", PayableAmount="15300"
+            ),
+        )
+        with SessionFactory.begin() as session:
+            session.get(EvalJob, key).sync = "Pending"
+        assert worker.reconcile_one()
+        with SessionFactory() as session:
+            reviewed = session.get(EvalJob, key)
+            assert reviewed.sync == expected
+            assert reviewed.result["decision"] == "partial"
+    assert len(calls) == 1
+
+
+def test_private_desk_and_public_hook(monkeypatch):
+    monkeypatch.setattr(config, "PUBLIC_BASE_URL", "https://demo.example")
+    with TestClient(app) as client:
+        assert client.get("/").status_code == 401
+        assert client.get("/health").status_code == 200
+        assert client.post("/api/eval/claims", json={}).status_code == 422
+
+
+def test_recover_and_bound_retries(monkeypatch):
+    from app.jobs import enqueue
+    from app.database import create_tables
+
+    create_tables()
+    key = enqueue("TRAIN-RETRY", "P", True, ["https://example.org/a"])
+    assert worker.claim_next_job().id == key
+    worker.recover()
+
+    def fail(_):
+        raise TimeoutError("Never expose signed URL or sensitive details")
+
+    monkeypatch.setattr(worker, "process_job", fail)
+    assert worker.run_one_job() and worker.run_one_job()
+    with SessionFactory() as session:
+        job = session.get(EvalJob, key)
+        assert (job.status, job.attempts, job.error_message) == (
+            "failed",
+            3,
+            "TimeoutError",
+        )
+        assert not job.file_urls

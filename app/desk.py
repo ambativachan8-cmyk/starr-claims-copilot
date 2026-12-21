@@ -1,0 +1,306 @@
+"""Server-rendered review desk. Human decisions never replace automated proposals."""
+
+import io
+import secrets
+import statistics
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import RedirectResponse
+from fastapi.security import HTTPBasic
+from fastapi.templating import Jinja2Templates
+from PIL import Image, ImageDraw
+from sqlalchemy import select, update
+
+from app import config
+from app.database import SessionFactory
+from app.files import MAX_BATCH, MAX_FILE
+from app.jobs import enqueue, log
+from app.models import EvalJob, Event, new_job_id
+from app.schemas import Decision, Identifier
+
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates.env.filters["money"] = lambda n: (
+    "₹" + f"{n:,.2f}".removesuffix(".00") if n is not None else "—"
+)
+security = HTTPBasic(auto_error=False)
+
+
+def officer(request: Request, credentials=Depends(security)):
+    local = request.client.host in (
+        "127.0.0.1",
+        "::1",
+        "testclient",
+    ) and request.url.hostname in ("127.0.0.1", "localhost", "testserver")
+    if not (local and not config.PUBLIC_BASE_URL and not config.OFFICER_PASSWORD):
+        if (
+            not config.OFFICER_PASSWORD
+            or not credentials
+            or credentials.username != "officer"
+            or not secrets.compare_digest(
+                credentials.password.encode(), config.OFFICER_PASSWORD.encode()
+            )
+        ):
+            raise HTTPException(
+                401, "Officer login required", headers={"WWW-Authenticate": "Basic"}
+            )
+    if request.method == "POST":
+        origin = request.headers.get("origin")
+        if (
+            origin and urlsplit(origin).netloc != request.url.netloc
+        ) or request.headers.get("sec-fetch-site") == "cross-site":
+            raise HTTPException(403)
+
+
+router = APIRouter(dependencies=[Depends(officer)])
+
+
+def get_job(session, key):
+    job = session.get(EvalJob, key)
+    if not job:
+        raise HTTPException(404, "Unknown review")
+    return job
+
+
+@router.get("/")
+def queue(request: Request):
+    with SessionFactory() as session:
+        jobs = session.scalars(
+            select(EvalJob).order_by(EvalJob.created_at.desc()).limit(150)
+        ).all()
+    times = [
+        (
+            datetime.fromisoformat(j.action["at"])
+            - j.created_at.replace(tzinfo=timezone.utc)
+        ).total_seconds()
+        for j in jobs
+        if j.action
+    ]
+    return templates.TemplateResponse(
+        request,
+        "queue.html",
+        dict(
+            jobs=jobs,
+            refresh=any(j.status in ("queued", "processing") for j in jobs),
+            median=round(statistics.median(times) / 60, 1) if times else None,
+            queries=sum(
+                1
+                for j in jobs
+                if j.result and j.result["decision"] == "query" and not j.action
+            ),
+        ),
+    )
+
+
+@router.post("/upload")
+def upload(
+    claim: Identifier = Form(),
+    policy: Identifier = Form(),
+    network: bool = Form(False),
+    files: list[UploadFile] = File(),
+):
+    if not 1 <= len(files) <= 50 or sum(f.size or 0 for f in files) > MAX_BATCH:
+        raise HTTPException(413, "Select up to 50 files, 64 MiB combined")
+    data = []
+    for file in files:
+        blob = file.file.read(MAX_FILE + 1)
+        if not 0 < len(blob) <= MAX_FILE:
+            raise HTTPException(413, "Select nonempty files under 12 MiB")
+        data.append(blob)
+    key = enqueue(claim, policy, network, data, upload=True)
+    return RedirectResponse(f"/review/{key}", 303)
+
+
+def answer(job, question):
+    """Return a grounded observation or abstain. No cross-claim index."""
+    text = question.lower()
+    trace = job.trace
+    if "pay" in text or "deduct" in text or "why" in text:
+        cuts = [line for line in trace["lines"] if line["payable"] < line["amount"]]
+        if cuts:
+            largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
+            return dict(
+                source=largest,
+                text=f"Largest deduction · {largest['label']} fell from ₹{largest['amount']:,.2f} to ₹{largest['payable']:,}. {largest['reason']} · §{', '.join(largest['codes'])}",
+            )
+    if "total" in text or "billed" in text:
+        for doc in trace["docs"]:
+            if "total" in doc:
+                return dict(
+                    source=doc["total"],
+                    text=f"Printed ₹{doc['total']['amount']:,.2f}. This invoice's rows add up to ₹{sum(l['amount'] for l in doc['lines']):,.2f}.",
+                )
+    tokens = {
+        s
+        for s in re.findall(r"\w+", text)
+        if len(s) > 3
+        and s
+        not in (
+            "what",
+            "does",
+            "when",
+            "this",
+            "claim",
+            "show",
+            "from",
+            "with",
+            "which",
+            "where",
+            "much",
+            "there",
+            "were",
+        )
+    }
+    for key, item in trace["sources"].items():
+        if tokens.intersection(key.split("_")):
+            return dict(
+                source=item, text=key.replace("_", " ").title() + " · " + item["value"]
+            )
+    matches = [
+        (
+            len(tokens.intersection(re.findall(r"\w+", r["text"].lower()))),
+            d["page"],
+            index,
+            r["text"],
+        )
+        for d in trace["docs"]
+        for index, r in enumerate(d["rows"])
+    ]
+    if matches and max(matches)[0]:
+        _, page, row, quote = max(matches)
+        return dict(source=dict(page=page, row=row), text=quote)
+    return dict(text="I couldn't find evidence for that in this claim.")
+
+
+def detail(request, key, question=""):
+    with SessionFactory() as session:
+        job = get_job(session, key)
+        events = session.scalars(
+            select(Event).where(Event.job == key).order_by(Event.id)
+        ).all()
+    return templates.TemplateResponse(
+        request,
+        "review.html",
+        dict(
+            job=job,
+            t=job.trace,
+            r=job.result,
+            events=events,
+            refresh=job.status in ("queued", "processing") or job.sync == "Pending",
+            question=question,
+            reply=answer(job, question) if question and job.trace else None,
+            writes=config.SOAP_WRITES and job.channel == "desk",
+        ),
+    )
+
+
+@router.get("/review/{key}")
+def review(request: Request, key: str):
+    return detail(request, key)
+
+
+@router.post("/review/{key}/ask")
+def ask(request: Request, key: str, question: str = Form(min_length=1, max_length=180)):
+    return detail(request, key, question)
+
+
+@router.get("/review/{key}/page/{page}")
+def page_image(key: str, page: int, row: int = -1):
+    with SessionFactory() as session:
+        job = get_job(session, key)
+        if not job.trace or not 0 <= page < len(job.trace["docs"]):
+            raise HTTPException(404)
+        doc = job.trace["docs"][page]
+    with Image.open(config.STATE / job.id / f"{page}.jpg") as original:
+        image = original.convert("RGB")
+    if 0 <= row < len(doc["rows"]):
+        box = doc["rows"][row]
+        y = box["y"]
+        ImageDraw.Draw(image, "RGBA").rectangle(
+            (8, y - 6, image.width - 8, y + box["h"] + 6),
+            fill=(255, 202, 23, 82),
+            outline=(205, 132, 0, 255),
+            width=3,
+        )
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=90)
+    return Response(out.getvalue(), media_type="image/jpeg")
+
+
+@router.post("/review/{key}/action")
+def action(
+    key: str,
+    decision: Decision = Form(),
+    amount: int = Form(ge=0),
+    reason: str = Form(min_length=3, max_length=500),
+):
+    with SessionFactory.begin() as session:
+        job = get_job(session, key)
+        if job.status != "ready" or job.action:
+            raise HTTPException(409, "Review already saved or analysis incomplete")
+        billed = job.result["fields"]["total_billed"] or 0
+        if (
+            len(reason.strip()) < 3
+            or amount > billed
+            or (decision == "reject" and amount)
+            or (decision == "approve" and (amount != billed or not amount))
+            or (decision == "partial" and not 0 < amount < billed)
+        ):
+            raise HTTPException(422, "Check amount, decision and reason")
+        mode = (
+            "Accepted"
+            if (decision, amount)
+            == (job.result["decision"], job.result["payable_amount"])
+            else "Overrode"
+        )
+        change = dict(
+            adjustment=amount - job.result["payable_amount"],
+            decision=decision,
+            amount=amount,
+            reason=reason.strip(),
+            mode=mode,
+            at=datetime.now(timezone.utc).isoformat(),
+            request_id=new_job_id(),
+        )
+        changed = session.execute(
+            update(EvalJob)
+            .where(EvalJob.id == key, EvalJob.action.is_(None))
+            .values(action=change)
+        )
+        if not changed.rowcount:
+            raise HTTPException(409, "Already reviewed")
+        log(
+            session,
+            job,
+            f"{mode} proposal · {decision} · INR {amount:,} · {reason.strip()}",
+            "officer",
+        )
+    return RedirectResponse(f"/review/{key}", 303)
+
+
+@router.post("/review/{key}/sync")
+def sync(key: str):
+    with SessionFactory.begin() as session:
+        job = get_job(session, key)
+        if (
+            not config.SOAP_WRITES
+            or job.channel != "desk"
+            or not job.action
+            or job.sync not in ("Not sent", "Check status")
+        ):
+            raise HTTPException(409, "Core push unavailable")
+        job.sync = "Pending"
+        log(session, job, "Requested core sync", "officer")
+    return RedirectResponse(f"/review/{key}", 303)

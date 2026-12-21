@@ -4,6 +4,9 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from app.desk import router as desk_router
 
 from app.database import create_tables
 from app.eval_hook import router as eval_hook_router
@@ -24,6 +27,22 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Starr Health Claims Copilot", lifespan=lifespan)
 app.include_router(eval_hook_router)
+app.include_router(desk_router)
+app.mount(
+    "/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"
+)
+
+
+@app.middleware("http")
+async def protect_evidence(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+    return response
 
 
 @app.get("/health")

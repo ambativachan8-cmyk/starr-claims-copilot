@@ -1,0 +1,66 @@
+*{box-sizing:border-box}
+:root{--ink:#142f40;--slate:#506676;--sea:#00685e;--line:#d8e3e5;--mist:#eff4f6;--mark:#ffdf79}
+body{margin:0;color:var(--ink);background:var(--mist);font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--sea);text-underline-offset:3px;text-decoration-thickness:1px}
+header,.top,.brand,.summary{display:flex;align-items:center;gap:14px}
+header{background:var(--ink);color:white;padding:15px 4vw;gap:32px}
+header a{color:white;text-decoration:none}
+header span{margin-left:auto;font-size:14px;color:#c3d6de}
+.brand{font-size:20px;font-weight:650;letter-spacing:-.6px;gap:10px}
+main{width:min(1380px,93vw);margin:26px auto 70px}
+.top{justify-content:space-between}
+h1,h2,p{margin:0}
+h1{font-size:clamp(28px,4vw,39px);font-weight:620;letter-spacing:-1.5px;margin:6px 0 18px}
+h2{font-size:20px;letter-spacing:-.45px;font-weight:620}
+p,details,form label,article,.note{margin:12px 0}
+button,input,textarea,select{padding:10px 12px;font:inherit;color:inherit;border:1px solid #b8c9cf;background:white;border-radius:6px;max-width:100%}
+button{font-weight:600;padding:10px 18px;white-space:nowrap;background:var(--sea);color:white;border-color:var(--sea);cursor:pointer}
+button:hover{background:#00463e}
+button.plain{background:white;color:var(--sea)}
+input:not([type=checkbox]),textarea,select,label{display:block;width:100%}
+label{font-weight:600;font-size:14px}
+label input,label textarea,label select{margin-top:5px;font-weight:400}
+textarea{resize:vertical;min-height:80px}
+dialog{border:0;border-radius:12px;padding:26px;width:min(450px,95vw);color:var(--ink)}
+dialog::backdrop{background:#102a3cb0}
+.summary{gap:24px;flex-wrap:wrap;padding-bottom:22px;color:var(--slate)}
+.summary b{color:var(--ink)}
+.sheet,section{background:white;border-radius:10px;border:1px solid var(--line);padding:20px;margin-bottom:16px;min-width:0}
+.sheet{padding:0;overflow:hidden}
+.sheet .top{padding:18px}
+#search{max-width:340px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:13px 16px;border-bottom:1px solid var(--line)}
+th{background:#f3f7f8;color:var(--slate);font-weight:600}
+thead th{white-space:nowrap}
+tbody tr:hover{background:#f6fafb}
+td a:not(.code){font-weight:600}
+.num{text-align:right;white-space:nowrap}
+.tag{font-size:14px;padding:4px 10px;border-radius:6px;font-weight:620;background:#e1eafa;color:#2b5180}
+.query,.alert{color:#7f4709;background:#fff2ce}
+.approve{color:var(--sea);background:#d4f5eb}
+.reject{color:#933443;background:#ffe1e1}
+.alert,.note{padding:10px 13px;border-left:3px solid #ecb444}
+.note{background:#eaf7f3;border-color:var(--sea)}
+.split{display:grid;grid-template-columns:1.12fr 1fr;gap:20px;align-items:start}
+.ledger,aside{min-width:0}
+aside{position:sticky;top:10px;max-height:calc(100vh - 15px);overflow:auto}
+aside section{padding:16px}
+.viewer{height:48vh;overflow:auto;background:#d7e3e6;border:8px solid #d7e3e6;border-radius:4px}
+#scan{width:100%;display:block}
+#pages{margin:10px 0}
+.proposal h2{font-size:36px;letter-spacing:-1.4px}
+.bar{height:9px;background:#f4cf79;border-radius:4px;overflow:hidden;margin:10px 0}
+.bar i{display:block;background:#118275;height:100%}
+small{display:block;color:var(--slate);font-size:13px;overflow-wrap:anywhere}
+sup,.code{font-size:12px;color:#36677f}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:15px 0}
+summary{cursor:pointer;color:var(--sea);font-weight:600}
+#lines td,#lines th{padding:10px 7px}
+#lines table{margin-top:12px}
+article{border-top:1px solid var(--line);padding:12px 4px;font-size:14px}
+.selected,article:target{background:#fff0ad;color:#3b3117}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #db9014;outline-offset:3px}
+@media(max-width:900px){.split{display:block}aside{position:static;max-height:none}header span{display:none}section{padding:14px}.top{gap:8px}.summary{gap:8px}header{gap:18px}.facts{gap:8px}#lines table{font-size:13px}#lines td,#lines th{padding:8px 3px}.top small{font-size:12px}.brand{font-size:17px}}

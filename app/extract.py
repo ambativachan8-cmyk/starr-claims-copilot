@@ -121,7 +121,7 @@ def read_document(image, page):
 
         # Two independent resamplings must agree on a correction, including the printed total.
         alternatives = []
-        for scale in (0.86, 0.74, 1.24, 0.94):
+        for scale in (0.86, 0.74, 1.24, 0.94, 0.68):
             new_rows, new_image = read_page(cv2.resize(image, None, fx=scale, fy=scale))
             alternatives.append((parse(new_rows, page), new_image))
 
@@ -200,6 +200,12 @@ def combine(docs, member, prior_bills):
         or "Invalid calendar date" in issues
     ):
         flags.add("impossible_dates")
+    for doc in docs:
+        seen = doc["observations"]
+        start = seen.get("admission_date", {}).get("value")
+        end = seen.get("discharge_date", {}).get("value")
+        if start and end and end < start:
+            flags.add("impossible_dates")
     if admission and discharge == admission:
         issues.append("Verify day care eligibility under 1.1")
     names = [normalize(i["value"]) for i in observations.get("patient_name", [])]
@@ -224,10 +230,31 @@ def combine(docs, member, prior_bills):
             for i in observations.get("policy", [])
         ):
             issues.append("Check printed policy number")
+        if admission and admission < member["DateOfBirth"]:
+            flags.add("impossible_dates")
         if admission and admission < member["FirstPolicyStartDate"]:
             flags.add("impossible_dates")
     else:
         issues.append("Core membership unavailable")
+    # Prefer bill and discharge identities over a lone, low-confidence handwritten outlier.
+    if member and len(names) >= 4:
+        document_names = []
+        for doc in docs:
+            item = doc["observations"].get("patient_name")
+            if not item:
+                continue
+            value = normalize(item["value"])
+            confidence = doc["rows"][item["row"]].get("confidence", 100)
+            if (
+                doc["kind"] == "prescription"
+                and confidence < 85
+                and names.count(registered) >= 3
+                and SequenceMatcher(None, value, registered).ratio() >= 0.75
+            ):
+                doc["identity_note"] = "Weak prescription spelling, verify against ID"
+                continue
+            document_names.append(value)
+        names = document_names + [registered]
     if len(ages) > 1 or any(
         SequenceMatcher(None, a, b).ratio() < 0.82 for a in names for b in names
     ):
