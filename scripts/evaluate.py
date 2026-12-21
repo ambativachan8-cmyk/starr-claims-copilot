@@ -1,0 +1,119 @@
+"""Run the real reader before opening the scorer's labels. No labels cross into app."""
+
+import argparse
+from collections import defaultdict
+import json
+import statistics
+from pathlib import Path
+from time import perf_counter
+
+from app import config
+from app.core import Core
+from app.pipeline import analyze
+
+
+def evaluate(pack, count, snapshots=None):
+    config.POLICIES = str(pack / "policies")
+    client = Core()
+    predictions = {}
+    prior = set()
+    times = defaultdict(list)
+    audit = []
+    for row in json.loads((pack / "claims_index.json").read_text())[:count]:
+        key = row["claim_id"]
+
+        def lookup():
+            if snapshots:
+                return json.loads((snapshots / (key + ".policy")).read_text())
+            return client.policy(row["policy_number"])
+
+        start = perf_counter()
+        files = ((pack / "claims" / key / name).read_bytes() for name in row["files"])
+        result, trace, keys = analyze(files, lookup, prior, lambda i, data: None)
+        prior.update(keys)
+        times["end_to_end"].append(perf_counter() - start)
+        for metric, elapsed in trace["times"].items():
+            times[metric].append(elapsed)
+        assert (
+            sum(line["payable"] for line in trace["lines"]) == result["payable_amount"]
+        )
+        assert all(code in trace["policy"]["clauses"] for code in trace["needed"])
+        predictions[key] = result
+        audit.append(
+            [
+                key,
+                trace["issues"],
+                result["fraud_flags"],
+                trace["interpretation"]["state"],
+            ]
+        )
+        print(*audit[-1], flush=True)
+    gold = json.loads((pack / "gold_set_20.json").read_text())
+    results = score(predictions, gold)
+    results.update(
+        processed=len(predictions),
+        seconds={
+            name: {
+                "mean": round(statistics.mean(values), 3),
+                "p95": round(sorted(values)[-1 - len(values) // 20], 3),
+            }
+            for name, values in times.items()
+        },
+        policy_source="snapshot" if snapshots else "SOAP",
+        llm_enabled=config.LLM_ENABLED,
+        variable_api_inr=0,
+        review=audit,
+    )
+    return results
+
+
+def score(predictions, gold):
+    metrics = defaultdict(lambda: [0, 0, 0])
+    decisions = 0
+    errors = []
+    misses = []
+    for target in gold:
+        key = target["claim_id"]
+        if key not in predictions:
+            continue
+        guess = predictions[key]
+        decisions += guess["decision"] == target["decision"]
+        errors.append(abs(guess["payable_amount"] - target["payable_amount"]))
+        wrong = []
+        for field, value in guess["fields"].items():
+            correct = value == target[field]
+            counts = metrics[field]
+            counts[0] += int(correct)
+            counts[1] += int(not correct and value is not None)
+            counts[2] += int(not correct)
+            if not correct:
+                wrong.append(field)
+        if wrong or errors[-1] or guess["decision"] != target["decision"]:
+            misses.append(
+                [key, wrong, errors[-1], guess["decision"], target["decision"]]
+            )
+
+    def f1(tp, fp, fn):
+        return round(2 * tp / (2 * tp + fp + fn), 4)
+
+    return dict(
+        n=len(errors),
+        decision_accuracy=decisions / len(errors),
+        payable_mae=statistics.mean(errors),
+        payable_exact=errors.count(0),
+        f1={k: f1(*v) for k, v in metrics.items()},
+        micro=f1(*(sum(v) for v in zip(*metrics.values()))),
+        misses=misses,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pack", type=Path, default=Path("../data"))
+    parser.add_argument("--count", type=int, choices=range(1, 61), default=20)
+    parser.add_argument("--snapshots", type=Path)
+    parser.add_argument("--report", type=Path, default=config.STATE / "report.json")
+    args = parser.parse_args()
+    report = evaluate(args.pack, args.count, args.snapshots)
+    args.report.write_text(json.dumps(report, indent=2))
+    print({k: v for k, v in report.items() if k != "review"})

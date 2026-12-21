@@ -1,0 +1,21 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
+STATE = Path(
+    os.getenv("STARR_STATE", Path(os.getenv("LOCALAPPDATA", Path.home())) / "StarrDesk")
+).resolve()
+STATE.mkdir(mode=0o700, exist_ok=True, parents=True)
+POLICIES = os.getenv("POLICY_DIR", "../data/policies")
+DATABASE_URL = (
+    os.getenv("DATABASE_URL") or "sqlite:///" + (STATE / "desk.db").as_posix()
+)
+EVAL_HOOK_ENABLED = os.getenv("EVAL_HOOK_ENABLED", "false").lower() == "true"
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+MAX_JOB_ATTEMPTS = int(os.getenv("MAX_JOB_ATTEMPTS", "3"))
+WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "0.5"))
+OFFICER_PASSWORD = os.getenv("OFFICER_PASSWORD", "")
+SOAP_WRITES = os.getenv("SOAP_WRITES", "false").lower() == "true"
+LOCAL_FIXTURES = os.getenv("LOCAL_FIXTURES", "") if not PUBLIC_BASE_URL else ""
+LLM_ENABLED = os.getenv("LLM_ENABLED", "false").lower() == "true"
