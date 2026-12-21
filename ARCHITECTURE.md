@@ -8,7 +8,7 @@ Observe five officers handling at least two cases each, including a disputed inv
 
 Questions to settle before expanding scope
 
-- When is a short payment still an approval? The brief says approve means pay in full, yet six labelled approvals lose 0.2% to 1.5% to §5.1 items and a 9.1% loss is labelled partial. The build approves up to 5% and keeps that number in one constant. Confirm it, plus paise handling and day-care evidence.
+- When is a short payment still an approval? See [the approval line](#the-approval-line). Also confirm paise handling and day-care evidence.
 - Which document proves an accident? The build reads the diagnosis and the history line on the discharge summary. How do we verify continuous coverage, prior utilization, admission versus illness onset, number of eyes and missing annexures?
 - Which timestamp starts the SLA? What constitutes a valid override, who may release it, and which receipt closes the claim?
 - Which origins serve hidden documents, how long are signed URLs valid, and which systems can the insurer certify as India-only?
@@ -62,9 +62,9 @@ A fingerprint covers the code version, channel, claim, policy, network and order
 
 1. **A label can sit anywhere in a row.** The next label ends its value, so two-column headers work. Spellings live in [vocabulary.py](app/vocabulary.py), apart from the parser.
 2. **The last number in a bill row is the amount.** Serial, quantity and rate columns do not matter.
-3. **The printed total is a checksum.** A bill that adds up was read correctly. One that does not is read again at other sizes. A forged total never adds up, so it survives as evidence.
+3. **The printed total is a checksum.** A bill that adds up was read correctly. One that does not is read again at other sizes. A forged total never adds up, so it survives as evidence. The same sum finds the table in a strange layout. When a column of numbers adds up to the total printed below it, those rows are the bill.
 4. **Readings vote only when none is complete.** Each bill line takes the amount most readings agree on. The printed total still has to confirm the result.
-5. **Failing to read is never an accusation.** A garbled age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
+5. **Failing to read is never an accusation.** A garbled name or age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
 
 ## Explain the money
 
@@ -79,6 +79,19 @@ A fingerprint covers the code version, channel, claim, policy, network and order
 | SMART | 1% / 2% of sum insured | ₹40,000 | 10% starting at age 61 |
 | FAMILY | ₹6,000 / ₹12,000 | ₹35,000 | None |
 | SENIOR | ₹5,000 / ₹10,000 | ₹30,000 | 20% |
+
+## The approval line
+
+The written brief and the client's labels disagree, so this is a question for the client and not a fact we found.
+
+| Reading of "approve" | Test against the 20 labels |
+|---|---|
+| Nothing deducted at all, as the brief says | Fails. Every payable claim in the pack has at least one §5.1 item, so approve could never occur. Six labelled approvals lose 0.22% to 1.54%. |
+| Only §5.1 items deducted, any amount | Fails. CLM002 loses only §5.1 items and is labelled partial. |
+| Few §5.1 items, or certain kinds | Fails. CLM002 has three items of kinds that also appear in approvals, and CLM017 is approved with three. |
+| §5.1 deductions are small | Fits all 20. The labels place the line between 1.54% and 9.12% of the bill, or between ₹2,050 and ₹3,000. |
+
+So the labels support a size limit but not its value. The build uses 5% of the bill, about the middle of that range, in one constant (`MINOR_EXCLUSIONS`). The choice changes the word on the decision and never the rupees. Among the 40 unlabelled claims, a 2% line would change two decisions, CLM048 (2.27%) and CLM054 (3.84%). An approval that removes personal items says so and names the amount. Any room cut, sub-limit or co-pay is partial at every size.
 
 ## Trade-offs and failure behavior
 
