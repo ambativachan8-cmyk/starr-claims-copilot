@@ -15,6 +15,7 @@ services:
       SOAP_USER: ${SOAP_USER:?Supply the sandbox user}
       SOAP_PASSWORD: ${SOAP_PASSWORD:?Supply the sandbox password}
       OFFICER_PASSWORD: ${OFFICER_PASSWORD:?Set a desk password}
+      OFFICERS: ${OFFICERS:-}
       EVAL_HOOK_ENABLED: ${EVAL_HOOK_ENABLED:-false}
       SOAP_WRITES: ${SOAP_WRITES:-false}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}

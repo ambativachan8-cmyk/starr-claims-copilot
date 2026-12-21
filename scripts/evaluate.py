@@ -73,6 +73,12 @@ def score(predictions, gold):
     decisions = 0
     errors = []
     misses = []
+    # Averages hide the mistakes that matter, so each kind is counted on its own.
+    risks = dict.fromkeys(
+        """incorrect_approvals wrongful_rejections needless_escalations missed_escalations
+        overpaid_inr underpaid_inr false_fraud_flags missed_fraud_flags""".split(),
+        0,
+    )
     for target in gold:
         key = target["claim_id"]
         if key not in predictions:
@@ -80,6 +86,19 @@ def score(predictions, gold):
         guess = predictions[key]
         decisions += guess["decision"] == target["decision"]
         errors.append(abs(guess["payable_amount"] - target["payable_amount"]))
+        asked, due = guess["decision"], target["decision"]
+        risks["incorrect_approvals"] += asked == "approve" != due
+        risks["wrongful_rejections"] += asked == "reject" != due
+        risks["needless_escalations"] += asked == "query" != due
+        risks["missed_escalations"] += due == "query" != asked
+        if asked != "query":
+            # A query pays nothing until an officer decides, so it cannot overpay.
+            gap = guess["payable_amount"] - target["payable_amount"]
+            risks["overpaid_inr" if gap > 0 else "underpaid_inr"] += abs(gap)
+        if "fraud_flags" in target:  # the organiser's 20 labels do not list flags
+            flags, planted = set(guess["fraud_flags"]), set(target["fraud_flags"])
+            risks["false_fraud_flags"] += len(flags - planted)
+            risks["missed_fraud_flags"] += len(planted - flags)
         wrong = []
         for field, value in guess["fields"].items():
             correct = value == target[field]
@@ -104,6 +123,7 @@ def score(predictions, gold):
         payable_exact=errors.count(0),
         f1={k: f1(*v) for k, v in metrics.items()},
         micro=f1(*(sum(v) for v in zip(*metrics.values()))),
+        risks=risks,
         misses=misses,
     )
 
