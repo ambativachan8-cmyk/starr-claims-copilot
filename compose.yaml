@@ -38,5 +38,30 @@ services:
           create_host_path: false
     command: ["-m","/models/local.gguf","--host","127.0.0.1","--port","8091","-c","2048","-t","4","-np","1","--no-webui"]
     restart: unless-stopped
+  web:
+    # HTTPS for a public host. Certificates are issued and renewed automatically.
+    profiles: ["public"]
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${SITE_DOMAIN:-localhost} --to desk:8080
+    volumes:
+      - certificates:/data
+    restart: unless-stopped
+  history:
+    # One-off: docker compose run --rm history
+    profiles: ["history"]
+    build: .
+    command: ["python", "-m", "scripts.backfill", "--pack", "/pack"]
+    environment:
+      STARR_STATE: /state
+    volumes:
+      - state:/state
+      - type: bind
+        source: ${PACK_DIR:-../data}
+        target: /pack
+        read_only: true
+        bind:
+          create_host_path: false
 volumes:
   state:
+  certificates:

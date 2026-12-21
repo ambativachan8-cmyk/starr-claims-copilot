@@ -4,3 +4,6 @@
 !app/**
 app/**/__pycache__
 app/**/*.pyc
+!scripts/
+scripts/*
+!scripts/backfill.py

@@ -1,0 +1,28 @@
+name: check
+on: [push]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip }
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - run: python -m scripts.check_release
+  container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t desk .
+      - name: Start the image and read a page inside it
+        run: |
+          docker run -d --name desk -e OFFICER_PASSWORD=ci-only -e EVAL_HOOK_ENABLED=true -p 8080:8080 desk
+          for i in $(seq 30); do curl -fs localhost:8080/health && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' localhost:8080/api/eval/claims)" = 422
+          docker exec desk python -c "import numpy as np; from app.pages import read_page; print(len(read_page(np.full((900, 700), 255, 'uint8'))[1]))"
