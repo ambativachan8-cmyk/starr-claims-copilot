@@ -11,7 +11,15 @@ import pymupdf
 from dateutil.relativedelta import relativedelta
 
 from app.schemas import ClaimResult
-from app.vocabulary import ACCIDENT, CATARACT, ICU, PAST, SPECIFIC_WAIT, expense
+from app.vocabulary import (
+    ACCIDENT,
+    CATARACT,
+    EXCLUDED_CARE,
+    ICU,
+    PAST,
+    SPECIFIC_WAIT,
+    expense,
+)
 
 # Normal daily room cap (None = 1% SI), cataract per eye, co-pay percent, minimum age.
 PLANS = {
@@ -60,9 +68,7 @@ def eligibility(fields, clinical, member, narrative=""):
     at = date.fromisoformat(fields["admission_date"])
     age = relativedelta(at, date.fromisoformat(member["DateOfBirth"])).years
     start = date.fromisoformat(member["FirstPolicyStartDate"])
-    if re.search(
-        "cosmetic (?:treatment|surgery)|self-inflicted|outside india", clinical, re.I
-    ):
+    if re.search(EXCLUDED_CARE, clinical, re.I):
         return "5.2", age
     # "No history of accident" is not evidence of one.
     positive = re.sub(r"\bno\b[^.·]*", "", f"{clinical} . {narrative}", flags=re.I)
@@ -100,6 +106,20 @@ def room_ratio(bundle, plan_limit, insured):
     rents = [line for line in bundle["lines"] if expense(line["label"]) == "room"]
     if not rents:
         return daily, F(1), None
+    stays = {
+        (bool(re.search(ICU, l["label"], re.I)), F(str(l["rate"])))
+        for l in rents
+        if "rate" in l
+    }
+    if all("rate" in line for line in rents):
+        # Several stays are fine while each is within its own limit. Otherwise it is
+        # unclear which cut the linked fees take, so an officer decides below.
+        if all(rate <= daily * (2 if icu else 1) for icu, rate in stays):
+            return daily * (2 if all(icu for icu, _ in stays) else 1), F(1), None
+        if len(stays) == 1 and len(bundle["rooms"]) == 1:
+            # A day-wise bill repeats the same room on every date.
+            total = sum(F(str(line["amount"])) for line in rents)
+            bundle["rooms"][0]["days"] = int(total / F(str(rents[0]["rate"])))
     wards = {bool(re.search(ICU, l["label"], re.I)) for l in rents}
     if len(bundle["rooms"]) != 1 or len(wards) > 1:
         return daily, F(1), "Verify room details or multiple stays"
@@ -146,6 +166,10 @@ def adjudicate(bundle, member, policy, reading=None):
     denied, age = eligibility(fields, clinical, member, narrative)
     if not denied and mentioned_wait(fields, clinical, member, narrative):
         issues.append("Check the 24-month condition mentioned in the discharge summary")
+    # The diagnosis may be unreadable while the history still names excluded care.
+    told = re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", narrative, flags=re.I)
+    if denied != "5.2" and re.search(EXCLUDED_CARE, told, re.I):
+        issues.append("Check the 5.2 exclusion mentioned in the discharge summary")
     plan = member["Plan"] if member else None
     insured = int(member["SumInsured"]) if member else 0
     if not policy or policy["plan"] != plan or plan not in PLANS:

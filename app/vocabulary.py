@@ -19,7 +19,7 @@ LABELS = {
     "insured_sum": r"sum insured",
 }
 # Labels we do not extract, but which end the previous value in a two-column header.
-OTHER_LABELS = r"(?:sample|bill|invoice|report|collect\w*)\s*date|collected|date|sex|gender|room(?: (?:type|category|tariff))?|ward|uhid[^:]*|ipd? no\.?|consultant|doctor|mobile|address"
+OTHER_LABELS = r"(?:sample|bill|invoice|report|collect\w*)\s*(?:date|dt)|(?:reg|mr|ins)\w*\.?\s*(?:no|co)\b\.?|collected|date|sex|gender|room(?: (?:type|category|tariff))?|ward|uhid[^:]*|ipd? no\.?|consultant|doctor|mobile|address"
 # These phrases are unmistakable, so an ID card may print them without a colon.
 NO_COLON_NEEDED = r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member) name|date of (?:admission|discharge|birth)|(?:policy|bill|invoice) (?:number|no\b\.?)|sum insured|(?:final |provisional )?diagnosis(?: (?:at|on) discharge)?|(?:procedure|surgery|operation)\s*/\s*(?:line of )?treatment"
 
@@ -38,7 +38,7 @@ PAGE_KINDS = [
     ("prescription", r"prescription|\brx\b|m\.?b\.?b\.?s|\b(?:tab|cap|syp|inj)\b"),
 ]
 
-TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net )?(?:bill|invoice) (?:amount|total)|amount payable"
+TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|gross amount|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net )?(?:bill|invoice) (?:amount|total)|amount payable"
 # Money already paid or given up. It is not an expense, and an officer must see it.
 DEDUCTION = r"advance|discount|concession|\bless\b|deposit"
 SUBTOTAL = r"carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
@@ -48,23 +48,30 @@ ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
 # Policy treatment of an expense. Order matters: "diet charges for attendant" is not food
 # therapy and "operation room" is not a bed.
 EXPENSES = [
+    # Goods stay goods wherever they were used, as in "Pharmacy - OT issues".
+    (
+        "covered",
+        r"^(?!.*(?:non-?\s?medical|attendant|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
+    ),
     (
         "excluded",
-        r"admission kit|toiletr|attendant|documentation|gloves|non-?\s?medical item|telephone|cosmetic(?! surg)",
+        r"admission kit|toiletr|attendant|documentation|gloves|non-?\s?medical|telephone|cosmetic(?! surg)",
     ),
     (
         "linked",
-        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|ana?esthe|\bo\.?t\b|operat|theatre",
+        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|intensivist|ana?esthe|\bo\.?t\b|operat|theatre",
     ),
     (
         "covered",
-        r"pharma|medicin|drug|implant|\blens\b|stent|\bmesh\b|prosthe|consum|disposabl|diagnos|patholog|sonograph|endoscop|angiogra|investig|\blab|radiolog|x-?ray|\bscan|\bmri\b|ultraso|blood|syringe|cannula|infusion|\biv\b|dressing|oxygen|\b(?:inj|tab|cap|syp|syrup)\b|\btests?\b|electrolyte|\b(?:ct|ecg)\b|\becho|\bculture|microbiolog|\burine\b",
+        r"pharma|medicin|drug|implant|\blens\b|stent|\bmesh\b|prosthe|consum|disposabl|diagnos|patholog|sonograph|endoscop|angiogra|investig|\blab|radiolog|x-?ray|\bscan|\bmri\b|ultraso|blood|syringe|cannula|infusion|\biv\b|dressing|oxygen|\b(?:inj|tab|cap|syp|syrup)\b|\btests?\b|electrolyte|\b(?:ct|ecg)\b|\becho|\bculture|microbiolog|ha?ematolog|biochem|serolog|\b(?:usg|hrct|cect|ncct|abg|eeg|tmt)\b|doppler|mammogra|biops|inject|catheter|sutur|nebuli[sz]|\bplates?\b|\bscrews?\b|\burine\b",
     ),
     ("room", rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}"),
 ]
 
 # "Acute kidney injury" is an illness, not an accident.
 ACCIDENT = r"accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
+# Care that clause 5.2 never covers.
+EXCLUDED_CARE = r"\bcosmetic\b|self[- ]?inflict|self[- ]?harm|suicid|outside india"
 CATARACT = r"cataract|phacoemulsification"
 SPECIFIC_WAIT = (
     CATARACT

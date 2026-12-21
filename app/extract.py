@@ -36,6 +36,7 @@ DATE = (
     r"\d{4}[-/]\d{1,2}[-/]\d{1,2}"
     r"|\d{1,2}[-/. ](?:\d{1,2}|[a-z]{3,9})[-/. ]\d{4}"
     # A two-digit year is only safe between matching separators.
+    r"|\d{1,2}[-/][a-z]{3}[-/]\d{2}(?![\d/.-])"
     r"|\d{1,2}-\d{1,2}-\d{2}(?![\d/.-])|\d{1,2}/\d{1,2}/\d{2}(?![\d/.-])"
 )
 VALUES = {
@@ -67,7 +68,7 @@ NAME_AND_AGE = re.compile(
 PLAIN_LABEL = re.compile(rf"\W*({NO_COLON_NEEDED})(?=[\W_])", re.I)
 AMOUNT = r"(?:\d{1,3}(?:, ?\d{2,3})+|\d+)(?:\s?[.,]\s?\d{2}(?!\d))?"
 MONEY_ROW = re.compile(
-    rf"^(.*?[a-z].*?)[\s.:~|_©;-]+(?:rs\.?|inr|₹)?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
+    rf"^(.*?[a-z].*?)[\s.:~|_©;+=«»–—-]+(?:rs\.?|inr|₹)?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
     re.I,
 )
 # The same amount standing alone in its own column.
@@ -75,7 +76,12 @@ MONEY_CELL = re.compile(rf"(?:(?:rs\.?|inr|₹)\s*)?({AMOUNT})(?:\s?/\s?-)?\W*",
 TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
-PAGE_OF = r"\b(?:page|sheet)\s*(\d+)\s*(?:of|/)\s*(\d+)"
+# "Page | of 2" is a misread "Page 1 of 2".
+PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
+# "Bed charges 3 12,500.00 37,500.00 0.00" before a final net column.
+GROSS_LESS_DISCOUNT = re.compile(
+    rf"\s(\d{{1,3}})\s+({AMOUNT})\s\W*({AMOUNT})\s\W*({AMOUNT})\W*$"
+)
 QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})\s+({AMOUNT})$")
 RATE = r"(?:rs\.?|inr|₹)?\s*(?P<rate>[\d,]+(?:\.\d\d)?)(?:/-)?"
 ROOM_RATES = [
@@ -162,7 +168,8 @@ def read_value(field, raw):
     """Return a clean value, None when it is not usable, or raise on an impossible date."""
     if field == "diagnosis":
         # Drop a trailing ICD code such as (H25.9) or [H25.9]. Keep words such as (right eye).
-        return re.sub(r"\s*[(\[][^)\]\s]*\d[^)\]\s]*[)\]]?$", "", raw).strip() or None
+        words = re.sub(r"\s*[(\[][^)\]\s]*\d[^)\]\s]*[)\]]?$", "", raw).strip()
+        return words if re.search(r"[a-z]{3}", words, re.I) else None
     if field not in VALUES:
         return raw or None
     if field == "patient_name":
@@ -203,9 +210,15 @@ def parse(rows, page):
                 doc["observations"].setdefault(field, dict(value=value, **place))
         if kind == "bill" and "total" not in doc:
             in_table = read_bill_row(doc, text, source, in_table)
+        elif kind == "bill" and (money := MONEY_ROW.match(text)):
+            # "Net payable" after a discount is what the insurer really owes. An advance
+            # is the patient's own money and changes nothing.
+            if re.search(r"discount|concession", money[1], re.I) and number(money[2]):
+                doc["issues"].append("Check advance or discount on the bill")
     if kind == "bill":
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
-        doc["part"], doc["pages"] = map(int, part.groups()) if part else (1, 1)
+        numbers = part.groups() if part else (1, 1)
+        doc["part"], doc["pages"] = (int(re.sub(r"\D", "1", str(n))) for n in numbers)
         prove_table(doc)
         if skipped_row(doc) and ("total" not in doc or mismatch(doc)):
             doc["issues"].append(UNREADABLE)
@@ -246,8 +259,13 @@ def prove_table(doc):
             continue
         for start in range(len(column) - 2):
             if sum(value for *_, value in column[start:]) == total:
+                rates = {
+                    line["row"]: dict(rate=line["rate"])
+                    for line in doc["lines"]
+                    if "rate" in line
+                }
                 lines = [
-                    named_line(doc, index, right, value)
+                    named_line(doc, index, right, value) | rates.get(index, {})
                     for right, index, value in column[start:]
                 ]
                 # Its names replace ours only when every one is a known expense, because
@@ -276,7 +294,11 @@ def named_line(doc, index, edge, amount):
 def skipped_row(doc):
     """OCR can drop a faint row entirely. The hole it leaves in the table gives it away."""
     entries = doc["lines"] + ([doc["total"]] if "total" in doc else [])
-    tops = [doc["rows"][entry["row"]]["y"] for entry in entries]
+    if not entries:
+        return False
+    # Headings and subtotals fill their own space, so measure every printed row.
+    first, last = entries[0]["row"], entries[-1]["row"]
+    tops = [row["y"] for row in doc["rows"][first : last + 1]]
     gaps = [below - above for above, below in zip(tops, tops[1:])]
     return len(gaps) >= 3 and max(gaps) > 1.9 * statistics.median(gaps) > 0
 
@@ -317,8 +339,13 @@ def read_bill_row(doc, text, source, in_table):
                 label=label, amount=float(amount), carried=True, **source
             )
         return in_table
-    if re.fullmatch(TOTAL_LABEL, label, re.I):
-        doc["total"] = dict(label=label, amount=float(amount), **source)
+    # A total row may repeat its amount under Gross, Discount and Net columns.
+    words = re.sub(r"[\s\d.,]+$", "", label)
+    known = expense(label) != "unknown"
+    # Whatever its name, a row equal to everything above it is a total, not an expense.
+    adds_up = len(doc["lines"]) > 2 and amount == line_sum(doc)
+    if re.fullmatch(TOTAL_LABEL, words, re.I) or (adds_up and not known):
+        doc["total"] = dict(label=words, amount=float(amount), **source)
         return False
     if re.search(DEDUCTION, label, re.I):
         doc["issues"].append("Check advance or discount on the bill")
@@ -328,13 +355,26 @@ def read_bill_row(doc, text, source, in_table):
         return in_table
     if ":" in label:
         return in_table
+    if columns := GROSS_LESS_DISCOUNT.search(label):
+        quantity, rate, gross, discount = map(number, columns.groups())
+        if quantity * rate == gross:
+            # The row proves its own amount, even when the last column is smudged.
+            label, amount = label[: columns.end(3)], gross - discount
+            label = label[: columns.end(2)] if not discount else label
+    if not amount:
+        # "GST 0.00" is nothing. A zero beside other money is a misread column.
+        if re.search(r"\d[.,]\d\d\b", label):
+            doc["issues"].append(UNREADABLE)
+        return in_table
+    stay = {}
     if columns := QUANTITY_RATE.match(label):
         quantity, rate = int(columns[2]), number(columns[3])
         if quantity * rate == amount:
             label = columns[1]
             if expense(label) == "room":
                 room = doc.setdefault("room", dict(icu=False, **source))
-                room.update(rate=float(rate), days=quantity, **source)
+                stay = dict(rate=float(rate))
+                room.update(stay, days=quantity, **source)
     label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
     # Remove a serial number, even when "7" was read as "is" or "(7 |".
     label = SERIAL.sub("", label)
@@ -342,7 +382,7 @@ def read_bill_row(doc, text, source, in_table):
     label = re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
     if amount != int(amount):
         doc["issues"].append("Fractional line requires paise review")
-    doc["lines"].append(dict(label=label, amount=float(amount), **source))
+    doc["lines"].append(dict(label=label, amount=float(amount), **stay, **source))
     return True
 
 
@@ -531,6 +571,10 @@ def join_bills(docs):
                 # Same number and total. The copy that adds up is the one we read well.
                 bill.update({key: doc[key] for key in ("lines", "issues")})
             doc["copy_of"] = bill["first"]
+    for bill in bills.values():
+        if bill["total"] and bill["lines"] and not mismatch(bill):
+            # Page one of two has no total to check. Once joined, the sum proves every row.
+            bill["issues"] = [i for i in bill["issues"] if i != UNREADABLE]
     return bills, issues
 
 
@@ -542,7 +586,8 @@ def same_person(name, registered):
     return all(
         any(
             SequenceMatcher(None, part, wanted).ratio() >= 0.6
-            or (len(part) == 1 and wanted.startswith(part))
+            # "K" and "Kr." both stand for Kumar.
+            or (len(part) < 4 and re.match(".*".join(map(re.escape, part)), wanted))
             for part in parts
         )
         for wanted in registered.casefold().split()
@@ -572,6 +617,9 @@ def check_identity(docs, member, admission):
     if member and admission:
         born = date.fromisoformat(member["DateOfBirth"])
         ages.append(relativedelta(date.fromisoformat(admission), born).years)
+        # "173" or "1" for 73 is a damaged number, not another person.
+        real = str(ages[-1])
+        ages = [a for a in ages if a < 111 and (str(a) not in real or a == ages[-1])]
     # One year of slack covers a birthday between booking and admission.
     if ages and max(ages) - min(ages) > 1:
         mismatched = True
