@@ -2,7 +2,7 @@
 
 An officer can open a recommendation, select a bill line, see the highlighted scan, follow the policy clause and record a reasoned decision. A discrepancy stops automatic approval while preserving the estimated amount. Synthetic competition data only.
 
-**Status on 21 Dec 2026** • Native service exercised on loopback. No public URL, external repository, published credentials or submitted entry. M7 is pending the organizer's 23 Dec release.
+**Status on 22 Dec 2026** • Exercised on this machine over HTTP with live sandbox lookups. Not yet hosted, so there is no public URL or published login. M7 waits for the 23 Dec release.
 
 [Architecture and rollout](ARCHITECTURE.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
 
@@ -31,7 +31,14 @@ Use [llama.cpp](https://github.com/ggml-org/llama.cpp) (tested Windows CPU build
 llama-server -m local.gguf --host 127.0.0.1 --port 8091 -c 2048 -t 4 -np 1 --no-webui
 ```
 
-Set LLM_ENABLED=true for the app and evaluator. Only fixed item categories and policy excerpts reach this process. The model picks one treatment and citation for a supported expense. The app validates both, then retrieves the quotation from the actual PDF. Failed, unsupported or contradictory suggestions are visibly withheld. The ledger, flags, decisions and SOAP calls never depend on generated text.
+Set LLM_ENABLED=true for the app and evaluator. The reader answers two bounded questions by picking from a fixed list.
+
+| Question | Effect | Limit |
+|---|---|---|
+| Which policy treatment fits an expense no rule recognises? | Prices a provisional line | The claim always goes to an officer |
+| Which waiting-period clause fits the diagnosis? | Shown beside the rule as a second opinion | The rule decides |
+
+The quotation always comes from the policy PDF. Expense names and diagnosis words reach the model. Patient identity does not. If the reader is down, the rules carry on alone.
 
 ## Exercise the contract
 
@@ -41,7 +48,7 @@ Set EVAL_HOOK_ENABLED=true. On a released host, set PUBLIC_BASE_URL to its exact
 {"claim_id":"DEMO-100","policy_number":"P-100","files":["https://example.org/invoice.pdf"],"network":true}
 ```
 
-The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields and fraud_flags. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job, including a previous failure. Use new documents or a fresh request identity for a new analysis.
+The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields and fraud_flags. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job. A failed job runs again, and a new release analyses the claim afresh.
 
 ```powershell
 # From a second terminal, with scripts.local running and a fresh test state
@@ -59,21 +66,30 @@ The example URL illustrates shape only. The body returned is `{"status_url":"...
 
 Supply the variables in .env.example privately. Set POLICY_DIR to the three wordings, MODEL_DIR to the folder containing local.gguf, LLM_ENABLED=true and a strong OFFICER_PASSWORD. Run `docker compose --profile reader config --quiet` and `docker compose --profile reader up --build -d`. Verify /health, reader availability, the desk and a fresh probe. Compose exposes only 127.0.0.1:8011. The reader shares the desk network namespace and binds only its loopback port. The database and images persist in a named volume. Compose configuration was checked, container execution remains unverified.
 
-SOAP_WRITES defaults to false. Only a reviewed desk upload can be explicitly synchronized when enabled. Eval jobs never submit. Use the organizer's synthetic sandbox only, with permission.
+### Public host
+
+Any single Linux VM in an Indian region with Docker, 2 vCPUs and 4 GB of memory fits this design. Point a domain at it, open ports 80 and 443, set SITE_DOMAIN and `PUBLIC_BASE_URL=https://<that domain>`, then run both commands. Caddy obtains the HTTPS certificate.
+
+```sh
+docker compose --profile reader --profile public up --build -d
+docker compose run --rm history   # once, loads earlier claims for duplicate checks
+```
+
+SOAP_WRITES defaults to false. Only a claim an officer has reviewed can be sent, and only when enabled. Eval jobs never submit. Use the organizer's synthetic sandbox only, with permission.
 
 ## Feature status
 
 | Area | Implemented locally | Remaining |
 |---|---|---|
 | M1 | Discovery questions, five-officer pilot, deployment and rollback design | Confirm assumptions with client |
-| M2 | Multiple images/PDFs, classification, progress, retries and highlighted rows | More layouts, handwriting, sustained load |
-| M3 | Three plans, per-line ledger and bounded local clause interpretation | Resolve label semantics, additional clause questions |
-| M4 | Four flags, separate practice and eval histories | Calibrate on independent cases |
-| M5 | Queue, linked evidence, accept or override, audit and elapsed time | Public judge access and production identities |
-| M6 | Session refresh, idempotent submit and reference/amount reconciliation | End-to-end hosted officer push |
-| M7 | Network field preserved | Actual change locked |
-| G1/G2 | Reproducible scorer, trace and action events | Infrastructure cost and external audit retention |
-| Bonus | Claim-scoped extractive questions, Compose configuration | Container launch and Hindi handwriting |
+| M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unfamiliar layouts often go to an officer. Real handwriting, sustained load |
+| M3 | Three plans, a reason and clause on every line, clause reader for unknown expenses | Client to confirm the 5% approval threshold |
+| M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
+| M5 | Queue, linked evidence, accept or override with reason, audit and elapsed time | Public judge login, individual officer accounts |
+| M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
+| M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
+| G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
+| Bonus | Claim-scoped questions, Compose install with HTTPS | Container run on a Docker host, Hindi handwriting |
 
 ## AI usage log
 
@@ -82,5 +98,6 @@ SOAP_WRITES defaults to false. Only a reviewed desk upload can be explicitly syn
 | 21 Dec | Claude Code drafted planning notes, FastAPI contracts, queue, tests and initial hosting/vision experiments. | Four starter tests passed despite a constant zero proposal. Replaced that path and retired the external image sender. |
 | 21 Dec | Codex inspected the brief and starter, wrote and revised OCR, rules, SOAP, worker, UI, tests, scoring, packaging and documentation. | Executed local and sandbox checks documented in EVIDENCE.md. The entrant still needs to review and defend this work personally. |
 | 21 Dec | Local Qwen selects a supported clause treatment. Tesseract reads documents. | Constrained choices, independent rule check and quotation from policy text. A pharmacy misclassification was discarded during testing. |
+| 22 Dec | Claude Code audited the build, found the defects listed in the changelog, rewrote the parser and clause reader, and added tests. A second Claude agent wrote three claim sets without seeing this code. | Recorded each first score before fixing anything. Compared old and new code on those sets and on the supplied pack. Rejected a cloud vision model because the OCR text was already right. Checked rounding against the labels when the two sources disagreed. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

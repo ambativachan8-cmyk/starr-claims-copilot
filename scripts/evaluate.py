@@ -16,7 +16,7 @@ def evaluate(pack, count, snapshots=None):
     config.POLICIES = str(pack / "policies")
     client = Core()
     predictions = {}
-    prior = set()
+    owners = {}
     times = defaultdict(list)
     audit = []
     for row in json.loads((pack / "claims_index.json").read_text())[:count]:
@@ -29,8 +29,9 @@ def evaluate(pack, count, snapshots=None):
 
         start = perf_counter()
         files = ((pack / "claims" / key / name).read_bytes() for name in row["files"])
-        result, trace, keys = analyze(files, lookup, prior, lambda i, data: None)
-        prior.update(keys)
+        result, trace, keys = analyze(files, lookup, owners, lambda i, data: None)
+        for bill in keys:
+            owners.setdefault(bill, key)
         times["end_to_end"].append(perf_counter() - start)
         for metric, elapsed in trace["times"].items():
             times[metric].append(elapsed)

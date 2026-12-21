@@ -8,8 +8,8 @@ Observe five officers handling at least two cases each, including a disputed inv
 
 Questions to settle before expanding scope
 
-- Does any short payment require partial? Six supplied examples disagree with the brief. Confirm rounding stage, paise handling and day-care evidence.
-- Is accident status explicit? A fracture is only a working proxy. How do we verify continuous coverage, prior utilization, admission versus illness onset, number of eyes and missing annexures?
+- When is a short payment still an approval? The brief says approve means pay in full, yet six labelled approvals lose 0.2% to 1.5% to §5.1 items and a 9.1% loss is labelled partial. The build approves up to 5% and keeps that number in one constant. Confirm it, plus paise handling and day-care evidence.
+- Which document proves an accident? The build reads the diagnosis and the history line on the discharge summary. How do we verify continuous coverage, prior utilization, admission versus illness onset, number of eyes and missing annexures?
 - Which timestamp starts the SLA? What constitutes a valid override, who may release it, and which receipt closes the claim?
 - Which origins serve hidden documents, how long are signed URLs valid, and which systems can the insurer certify as India-only?
 
@@ -20,16 +20,17 @@ flowchart LR
     A[POST eval URLs] --> Q[(Job and events)]
     U[Officer upload] --> Q
     Q --> W[Single worker]
-    W --> P[Render and deskew]
-    P --> O[Tesseract rows and boxes]
+    W --> P[Even out light, turn upright, deskew]
+    P --> O[Tesseract, several pages at once]
+    O -->|facts missing or bill does not add up| P
     W --> S[SOAP Login and GetPolicy]
     O --> R[Reconcile evidence and compute lines]
     S --> R
     D[Local policy PDFs] --> R
     D --> L[Local clause reader]
-    R --> L
-    L --> V[Validate suggestion against rules]
-    V --> Q
+    O --> L
+    L -->|suggestion only| R
+    R --> Q
     Q --> G[GET status URL]
     Q --> H[Desk and highlighted pages]
     H --> X[Officer action and reason]
@@ -55,15 +56,23 @@ The deployed process needs policy text, local model files, transient input docum
 | events | Ordered per-job receipt, attempts, proposal, review and synchronization history. Application appends only. No tamper-proof guarantee. |
 | State volume | Random job folder, numbered source JPEGs and local upload bytes. Signed URLs cleared after terminal processing. |
 
-An identical fingerprint covers channel, claim, policy, network and ordered URLs or file hashes. A new signed URL may create another job. Cross-claim detection excludes the same claim ID. Identical bill numbers from unrelated hospitals can collide. The next step is issuer-scoped matching and linking the prior case. Different pages of a long invoice need explicit continuation handling.
+A fingerprint covers the code version, channel, claim, policy, network and ordered URLs or file hashes. A retry returns the same job, a failed job runs again, and a new release never replays an old answer. The first claim to present an invoice owns it, so resubmitting that claim is safe and a later claim with the same invoice is flagged with the earlier claim named. Bare numeric bill numbers are scoped to the hospital letterhead. `scripts.backfill` loads earlier claims so a new service is not blind to invoices that were already claimed. Continuation pages of one invoice are joined and repeated pages are counted once.
+
+## Reading a page
+
+1. **A label can sit anywhere in a row.** The next label ends its value, so two-column headers work. Spellings live in [vocabulary.py](app/vocabulary.py), apart from the parser.
+2. **The last number in a bill row is the amount.** Serial, quantity and rate columns do not matter.
+3. **The printed total is a checksum.** A bill that adds up was read correctly. One that does not is read again at other sizes. A forged total never adds up, so it survives as evidence.
+4. **Readings vote only when none is complete.** Each bill line takes the amount most readings agree on. The printed total still has to confirm the result.
+5. **Failing to read is never an accusation.** A garbled age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
 
 ## Explain the money
 
-1. Reconcile names, dates and bill numbers. Retain printed conflicting dates. Use the sum of individual lines as total_billed. Compare separately with the printed total. Same-claim copies count once. Suspect evidence goes to query under §7.4 and never triggers automatic denial.
+1. Reconcile names, dates and bill numbers. When discharge precedes admission, keep the flag, report the date that another page or the billed room days support, and show the officer what was printed. Use the sum of individual lines as total_billed. Compare separately with the printed total. Same-claim copies count once. Suspect evidence goes to query under §7.4 and never triggers automatic denial.
 2. Get plan, DOB, first start and sum insured from GetPolicy. Compute completed age at admission. Check 30 days for illness and 24 calendar months for specified treatments. Exact boundaries qualify. Same-day admissions go to review. Review missing or unfamiliar evidence.
-3. Remove §5.1 items. Under §§4.1–4.2 apply min(1, daily limit / charged rate) only to room and linked services. Keep pharmacy, implants, diagnostics and consumables outside the cut. Round proportional lines half up to rupees. This convention fits the development labels and needs client confirmation.
+3. Remove §5.1 items. Under §§4.1–4.2 apply min(1, daily limit / charged rate) only to room and linked services. Keep pharmacy, implants, diagnostics and consumables outside the cut. Round proportional lines half up to rupees. Labels CLM010 and CLM015 fit this order and rule out rounding only at the end.
 4. Apply cataract cap under §4.3, then the sum-insured ceiling and §6.1 co-pay. For an adjusted subtotal S and final amount F, each running share is round(cumulative eligible × F / S). A line receives the difference from the preceding share. The differences telescope exactly to the final rupee total. Zero subtotal has zero allocation.
-5. Use the full-payment definition in the portal. Any lesser positive proposal is partial unless a review condition takes priority. A supported zero is reject. A query preserves a provisional estimate. Only a human can record an action.
+5. Approve when only §5.1 items were removed and they are at most 5% of the bill. Any other positive proposal is partial. A supported zero is reject. An open check or fraud flag makes it a query. A query preserves a provisional estimate. Only a human can record an action.
 
 | Plan | Room / ICU per day | Cataract per eye | Co-pay |
 |---|---|---|---|
@@ -73,9 +82,9 @@ An identical fingerprint covers channel, claim, policy, network and ordered URLs
 
 ## Trade-offs and failure behavior
 
-- Native OCR won the first implementation decision on observed performance and operational simplicity. [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) remains a candidate for difficult layouts. No comparative accuracy or handwriting result is claimed. Reconsider only with a blinded sample and per-page timing.
+- Local OCR stays. On unfamiliar hospital layouts the text was mostly read correctly and our parser was at fault. Hand-written parsing is therefore the known limit, and it fails towards an officer. The strongest alternative is a larger India-hosted model that turns the text into bill lines, accepted only when they add up to the printed total. It needs a bigger host and its own blind test before it earns a place. [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) or a vision model becomes worthwhile for real handwriting, which is not claimed here.
 - [Zeep](https://github.com/mvantellingen/python-zeep) normally binds a WSDL. The organizer returns prose even at /?wsdl. The adapter builds SOAP 1.1 elements, parses with defusedxml, retries transient faults and transport failures with backoff, refreshes before 25 calls or five minutes and reauthenticates on expiry. Permanent errors stop. A lost response reuses the same action ID. A mismatch requires human follow-up.
-- Python fractions make rounding inspectable. One bounded inference per supported claim keeps latency low. Model text cannot change a line. A correct reference alone cannot distinguish both treatments under §4.2, so both the selected treatment and the quoted clause are checked. Chat returns a matching source row or refuses unsupported queries. It performs no cross-claim retrieval.
+- Python fractions make rounding inspectable. The clause reader answers two bounded questions: how to treat an expense no rule recognises, and which waiting-period clause fits the diagnosis. The first only prices a provisional line and always sends the claim to an officer. The second is a visible second opinion. It chooses from a fixed list and the quotation comes from the PDF. No patient identity reaches it. Chat returns a matching source row or refuses unsupported queries. It performs no cross-claim retrieval.
 - FastAPI, SQLite and an in-process worker simplify a solo pilot. One process only. Restart requeues processing rows. A second instance could reclaim an active job. Do not scale replicas without expiring leases, a concurrent invoice index, shared private storage and PostgreSQL transaction tests. Use [Playwright](https://github.com/microsoft/playwright) for browser checks outside the service.
 - The original Fly settings were insufficient evidence of data locality or capacity. The local-only launch avoids publishing the desk. Docker Compose targets an India-controlled host.
 
