@@ -34,6 +34,7 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 **Fourth exam, sealed until the code was frozen.** It scored 43 of 60 on first attempt, with 35 of 36 on claims in the organizer's style and 8 of 24 on new hospital designs. It found one unsafe approval and eight false fraud flags.
 
 - Deny cosmetic care under §5.2 however it is worded. One cosmetic nose operation had been proposed for payment.
+- Start the medical story after the letterhead. "Satguru Hospital & Trauma Centre" had counted as an accident and waived the 30-day wait for a fever.
 - Never flag an abbreviated name such as "Kr." for Kumar, or an age read as 173 or 1.
 - Read gross and net columns, day-wise bills, section subtotals, `21-Nov-26` dates and "Page | of 2".
 - Accept several room stays when each is within its limit.

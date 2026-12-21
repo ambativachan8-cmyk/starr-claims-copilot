@@ -70,6 +70,8 @@ EXPENSES = [
 
 # "Acute kidney injury" is an illness, not an accident.
 ACCIDENT = r"accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
+# A signature line repeats the hospital's name, as in "For Satguru Trauma Centre".
+INSTITUTION = r"\b[a-z]+(?:\W+\w+)?\W+(?:centre|center|clinic|institute)\b|\b(?:trauma|accident|burns?|fracture|stone|cosmetic)\W+hospital\b"
 # Care that clause 5.2 never covers.
 EXCLUDED_CARE = r"\bcosmetic\b|self[- ]?inflict|self[- ]?harm|suicid|outside india"
 CATARACT = r"cataract|phacoemulsification"

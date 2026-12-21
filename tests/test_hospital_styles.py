@@ -115,3 +115,15 @@ def test_goods_stay_goods_wherever_they_were_used():
 
 def test_forged_total_still_shows():
     assert mismatch(documents(DAYWISE.replace("29,000", "39,000"))[0])
+
+
+def test_hospital_name_is_not_medical_evidence():
+    fever = SUMMARY.replace("DISCHARGE SUMMARY", "CITY HOSPITAL & TRAUMA CENTRE\n{}")
+    fever = fever.format("DISCHARGE CARD") + "\nFor City Hospital & Trauma Centre"
+    recent = dict(FirstPolicyStartDate="2026-06-01")
+    assert decide(summary=fever, **recent).decision == "reject"
+    hurt = fever + "\nBrought to the hospital after a road accident."
+    assert decide(summary=hurt, **recent).decision == "partial"
+    # The same trap for care that is never covered.
+    skin = SUMMARY.replace("DISCHARGE SUMMARY", "LOTUS COSMETIC CLINIC\nDISCHARGE CARD")
+    assert decide(summary=skin).decision == "partial"

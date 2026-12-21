@@ -21,6 +21,7 @@ from dateutil.relativedelta import relativedelta
 from app.vocabulary import (
     DEDUCTION,
     ICU,
+    INSTITUTION,
     LABELS,
     NO_COLON_NEEDED,
     OTHER_LABELS,
@@ -648,6 +649,16 @@ def check_identity(docs, member, admission):
     return mismatched, notes
 
 
+def story(doc):
+    """What a discharge summary says about the patient. "City Hospital & Trauma Centre" is
+    a letterhead, not an accident, so start at the first patient detail."""
+    if doc["kind"] != "discharge":
+        return ""
+    start = min((item["row"] for item in doc["observations"].values()), default=0)
+    text = " · ".join(row["text"] for row in doc["rows"][start:])
+    return re.sub(INSTITUTION, "", text, flags=re.I)
+
+
 def combine(docs, member, prior_bills):
     """Merge all pages of one claim into fields, bill lines, fraud flags and open issues."""
     flags, notes = set(), []
@@ -736,12 +747,7 @@ def combine(docs, member, prior_bills):
             for key in ("diagnosis", "procedure")
             for item in observations.get(key, [])
         ),
-        narrative=" · ".join(
-            row["text"]
-            for doc in docs
-            if doc["kind"] == "discharge"
-            for row in doc["rows"]
-        ),
+        narrative=" · ".join(map(story, docs)),
         bill_keys=list(bills),
         lines=lines,
         rooms=[bill["room"] for bill in bills.values() if bill["room"]],
