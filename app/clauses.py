@@ -1,4 +1,4 @@
-"""Bounded local reading. No patient text, money, identity, URLs or free-form instructions."""
+"""Bounded local reading. Only policy excerpts and a fixed category question leave the worker."""
 
 import json
 import httpx
@@ -15,9 +15,11 @@ def interpret(trace):
         "excluded": ("attendant charges", "5.1"),
         "linked": ("nursing charges", "4.2"),
         "covered": ("pharmacy", "4.2"),
-        "room": ("room rent limit", "4.1"),
+        "room": ("room rent", "4.1"),
     }
-    for line in trace["lines"]:
+    for line in sorted(
+        trace["lines"], key=lambda line: category(line["label"]) == "room"
+    ):
         kind = category(line["label"])
         if (
             kind in examples
@@ -27,18 +29,19 @@ def interpret(trace):
             break
     else:
         return {"state": "No supported clause question"}
-    choices = {
-        "4.1": "Cap room rent at the daily limit",
-        "4.2": "Reduce in the room rent proportion"
-        if kind == "linked"
-        else "Leave this expense unchanged",
-        "5.1": "Exclude the listed non-payable item",
+    # Both treatments under 4.2 remain possible. The verifier checks action AND clause.
+    actions = {
+        "room": ("4.1", "Cap room rent at the daily limit"),
+        "linked": ("4.2", "Reduce in the room rent proportion"),
+        "covered": ("4.2", "Leave this expense unchanged"),
+        "excluded": ("5.1", "Exclude the listed non-payable item"),
     }
-    if not choices.keys() <= clauses.keys():
+    numbers = ("4.1", "4.2", "5.1")
+    if not set(numbers) <= clauses.keys():
         return {"state": "Policy text incomplete"}
-    excerpts = "\n".join(k + " " + clauses[k]["text"] for k in choices)
+    excerpts = "\n".join(k + " " + clauses[k]["text"] for k in numbers)
     question = f"If room rent exceeds the plan limit, how should the officer treat {item}? Choose a supported action with its clause."
-    options = {f"{code} {action}": code for code, action in choices.items()}
+    options = {f"{code} {action}": key for key, (code, action) in actions.items()}
     schema = {"type": "string", "enum": list(options)}
     try:
         response = httpx.post(
@@ -54,8 +57,13 @@ def interpret(trace):
             trust_env=False,
         )
         answer = json.loads(response.raise_for_status().json()["content"])
-        code = options.get(answer)
-        if code != expected or item not in clauses[code]["text"].lower():
+        selected = options.get(answer)
+        code = actions[selected][0] if selected else None
+        if (
+            selected != kind
+            or code != expected
+            or item not in clauses[code]["text"].lower()
+        ):
             return {
                 "state": "Model suggestion discarded · citation mismatch",
                 "question": question,
@@ -64,7 +72,7 @@ def interpret(trace):
             "state": "Verified against wording",
             "question": question,
             "code": code,
-            "answer": choices[code],
+            "answer": actions[selected][1],
             "quote": clauses[code]["text"],
             "page": line["page"],
             "row": line["row"],

@@ -1,0 +1,42 @@
+name: starr
+services:
+  desk:
+    build: .
+    ports: ["127.0.0.1:8011:8080"]
+    volumes:
+      - state:/state
+      - type: bind
+        source: ${POLICY_DIR:-../data/policies}
+        target: /policies
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      SOAP_USER: ${SOAP_USER:?Supply the sandbox user}
+      SOAP_PASSWORD: ${SOAP_PASSWORD:?Supply the sandbox password}
+      OFFICER_PASSWORD: ${OFFICER_PASSWORD:?Set a desk password}
+      EVAL_HOOK_ENABLED: ${EVAL_HOOK_ENABLED:-false}
+      SOAP_WRITES: ${SOAP_WRITES:-false}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u;u.urlopen('http://127.0.0.1:8080/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  reader:
+    profiles: ["reader"]
+    image: ghcr.io/ggml-org/llama.cpp:server
+    network_mode: "service:desk"
+    volumes:
+      - type: bind
+        source: ${MODEL_DIR:-../models}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["-m","/models/local.gguf","--host","127.0.0.1","--port","8091","-c","2048","-t","4","-np","1","--no-webui"]
+    restart: unless-stopped
+volumes:
+  state:
