@@ -4,28 +4,38 @@
 
 ## What we measured
 
-| Set | Who wrote it | Decisions | Payable exact | False fraud flags | Missed fraud flags |
-|---|---|---:|---:|---:|---:|
-| Organizer labels | Organizer | 20/20 | 20/20 | 0 | 0 |
-| Exam 1, first build | Agent without sight of the code | 25/48 | | 26 | |
-| Exam 2, **first attempt** | Same agent | **16/40** | **12/40** | 2 | 3 |
-| Exam 3, **first attempt** | Same agent, new layouts again | **13/40** | **16/40** | 0 | 4 |
-| Exam 1, after fixes | | 48/48 | 46/48 | 0 | 0 |
-| Exam 2, after fixes | | 36/40 | 37/40 | 0 | 0 |
-| Exam 3, after fixes | | 27/40 | 34/40 | 0 | 2 |
+### Unseen claims, first attempt
 
-Only the bold rows estimate behaviour on layouts we have never seen. The rows after fixes are regression results, because those claims guided the fixes. On first attempt the 21 December build scored 10/40 and 8/40 on exams 2 and 3.
+| Exam | Build | Decisions | Payable exact | Wrong approvals | Wrong rejections | Needless queries | False fraud flags | Missed fraud |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 2, agent without sight of the code | 22 Dec, early | 16/40 | 12/40 | | 1 | | 2 | 3 |
+| 3, same agent, new layouts | 22 Dec, mid | 13/40 | 16/40 | 0 | 0 | 27 | 0 | 4 |
+| **4, new agent, sealed until the code was frozen** | `388db51` | **43/60** | **45/60** | **1** | **0** | **16** | **8** | **2** |
+| of which organizer-style claims | | 35/36 | | 1 | 0 | 0 | 0 | 0 |
+| of which four new hospital designs | | 8/24 | | 0 | 0 | 16 | 8 | 2 |
 
-**What the exams show**
+This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen build decided 35 of 36 correctly. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
 
-- Claims laid out like the organizer's pack transfer better than new layouts. In exam 2, 12 of 16 such claims were decided correctly on first attempt. In exam 3 it was 8 of 16, and the misses came from five expense names we did not know.
-- An unfamiliar hospital layout usually ends as a query for the officer. In exam 3, all 27 wrong decisions were queries. No wrong payment, rejection or accusation was proposed.
-- Exam 2 exposed one dangerous first-attempt error. A shoulder dislocated in a fall was treated as an illness and rejected under the 30-day wait. Accident wording now covers falls and dislocations.
-- While fixing exam 2 we introduced a second one. A smudged "Procedure" label hid a knee replacement, and a claim that should be rejected was proposed for payment. A 24-month condition named elsewhere in the discharge summary now sends the claim to an officer.
-- After the fixes, no exam claim gets a confident wrong decision or amount through the full pipeline. BLD011 contains a corrupt file, which the scoring script skips and the pipeline sends to query. The table counts it as wrong.
-- Exam 3 bills with a shaded side panel still go to query. We stopped tuning there, because more patches would fit this exam and not the next hospital.
+### The same claims after fixes
 
-**What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The written brief says approve means pay in full, yet six labelled approvals lose 0.2% to 1.5%. The client must confirm the threshold.
+| Set | Decisions | Payable exact | Wrong approvals | Wrong rejections | Needless queries | False fraud flags | Missed fraud |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Organizer labels | 20/20 | 20/20 | 0 | 0 | 0 | 0 | 0 |
+| Exam 1 | 48/48 | 46/48 | 0 | 0 | 0 | 0 | 0 |
+| Exam 2 | 37/40 | 38/40 | 0 | 0 | 2 | 0 | 0 |
+| Exam 3 | 32/40 | 36/40 | 0 | 0 | 8 | 0 | 2 |
+| Exam 4 | 58/60 | 59/60 | 0 | 0 | 2 | 0 | 0 |
+
+These are regression results. The claims guided the fixes, so they say nothing about new ones. BLD011 in exam 2 contains a corrupt file, which the scoring script skips and the real pipeline sends to query.
+
+**What exam 4 taught us**
+
+- A cosmetic nose operation was proposed for payment, because we looked for the words "cosmetic surgery". Excluded care is now denied however it is worded.
+- Rereading after the first fixes exposed a worse fault. "Hospital & Trauma Centre" in a letterhead counted as an accident, so a fever inside the 30-day wait was approved. Three earlier exams had missed it.
+- Eight patients were wrongly flagged. The causes were a gross-amount row counted as an expense, "Kr." for Kumar, and ages read as 173 or 1.
+- Unreadable text still goes to an officer, and that is the intended result.
+
+**What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
 
 ## Damaged photos
 
@@ -39,6 +49,21 @@ Each of 25 organizer pages, 13 bills and 12 discharge summaries, was damaged in 
 | Sideways | 24/25 |
 | Upside down | 23/25 |
 | Tilted 4° | 23/25 |
+
+## Failure drill
+
+`scripts.drill` runs the real service against a stand-in core that is slow, busy, forgets sessions and loses a receipt.
+
+| Drill | Result |
+|---|---|
+| Ten identical POSTs at once | One job |
+| Four claims at once, then the service is killed mid-claim | All four finish with the right amounts |
+| Forty pages with repeated bills | Same answer as the short claim. 23 s, or 36 s when limited to two processor threads |
+| One dead link among good files | Goes to an officer |
+| Desk without a login | Refused |
+| Core records a decision but the receipt is lost | Two deliveries, one decision, reconciled |
+
+Limited to two processor threads, as on a small server, the service and its page readers peaked at 724 MB of memory. The optional model needs about 420 MB more.
 
 ## Time and cost
 
@@ -58,13 +83,13 @@ Each of 25 organizer pages, 13 bills and 12 discharge summaries, was damaged in 
 | Row | Observed evidence | Open risk |
 |---|---|---|
 | M1 · 8 | [Architecture](ARCHITECTURE.md) defines a five-officer pilot, thresholds, outage response and rollback. | No real pilot or certified data path. |
-| M2 · 18 | All 60 claims processed. PDF and image upload, five page kinds, joined two-page bills, progress and retries. [Tests](tests/test_robustness.py). | Unfamiliar layouts often need an officer. No 40-page load test. |
-| M3 · 20 | 20/20 exact amounts. Every line carries a reason and a clause quoted from the policy PDF. | Approval threshold needs confirmation. |
+| M2 · 18 | All 60 claims processed. PDF and image upload, five page kinds, joined two-page bills, progress and retries. [Tests](tests/test_robustness.py). | Unfamiliar layouts need an officer more often. No sustained load test. |
+| M3 · 20 | 20/20 exact amounts. Every line carries a reason and a clause quoted from the policy PDF. | The approval line needs confirmation. |
 | M4 · 10 | All four flags correct on the organizer labels. A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
-| M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login and individual officer accounts. |
-| M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | A push started from the desk has only been tested with a stand-in core. |
+| M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
+| M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run end to end only against a stand-in core. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), per-step timing, event log and 45 tests. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, event log and 65 tests. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser. Compose configuration validated. | Containers never run. Hindi handwriting not built. |
 
 ## How to repeat this
