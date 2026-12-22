@@ -15,6 +15,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app import clauses, config, files, pages, vision, worker
@@ -250,3 +251,22 @@ def test_simultaneous_clicks_cannot_pass_the_write_limit(client, monkeypatch):
     with ThreadPoolExecutor(8) as pool:
         replies = pool.map(lambda key: client.post(f"/review/{key}/sync"), keys)
     assert sorted(r.status_code for r in replies) == [303] * 2 + [409] * 6
+
+
+def test_the_public_api_never_shows_an_officers_upload(client):
+    assert client.get(f"/api/eval/claims/{reviewed('PRIVATE')}").status_code == 404
+    public = reviewed("PUBLIC", channel="eval")
+    assert client.get(f"/api/eval/claims/{public}").status_code == 200
+
+
+def test_a_huge_request_is_refused_before_it_is_read(client):
+    claim = dict(claim_id="A", policy_number="P", files=["https://e.org/" + "a" * 2**20])
+    assert client.post("/api/eval/claims", json=claim).status_code == 413
+    file = [("files", ("a.pdf", b"x" * (files.MAX_BATCH + 2**21)))]
+    assert client.post("/upload", files=file).status_code == 413
+
+
+def test_a_database_error_never_prints_a_signed_link():
+    with pytest.raises(OperationalError) as caught, SessionFactory() as session:
+        session.execute(text("SELECT :link FROM missing"), dict(link="Signature=SECRET"))
+    assert "SECRET" not in str(caught.value)
