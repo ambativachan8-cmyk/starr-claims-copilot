@@ -1,0 +1,13 @@
+# Used only by scripts/compose_check.py. Adds a stand-in core and file server to the real stack.
+services:
+  desk:
+    environment:
+      CORE_URL: http://127.0.0.1:8031/core
+      LOCAL_FIXTURES: http://127.0.0.1:8032
+  standin:
+    build: .
+    network_mode: "service:desk"
+    volumes:
+      - ./scripts:/srv/scripts:ro
+      - ${CHECK_DIR:?}:/check:ro
+    command: ["python", "-m", "scripts.compose_check", "--serve", "/check"]

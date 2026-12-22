@@ -24,5 +24,8 @@ OFFICERS = dict(
 if OFFICER_PASSWORD:
     OFFICERS["officer"] = OFFICER_PASSWORD
 SOAP_WRITES = os.getenv("SOAP_WRITES", "false").lower() == "true"
+# A public desk must not let visitors fill the client's core with test decisions.
+SOAP_WRITE_LIMIT = int(os.getenv("SOAP_WRITE_LIMIT") or "25")
 LOCAL_FIXTURES = os.getenv("LOCAL_FIXTURES", "") if not PUBLIC_BASE_URL else ""
+READER_URL = os.getenv("READER_URL") or "http://127.0.0.1:8091"
 LLM_ENABLED = os.getenv("LLM_ENABLED", "false").lower() == "true"

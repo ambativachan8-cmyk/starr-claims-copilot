@@ -26,3 +26,22 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' localhost:8080/api/eval/claims)" = 422
           docker exec desk python -c "import numpy as np; from app.pages import read_page; print(len(read_page(np.full((900, 700), 255, 'uint8'))[1]))"
+  compose:
+    # The full install from nothing: desk, model, HTTPS, a hard kill and an officer decision.
+    runs-on: ubuntu-24.04
+    env:
+      MODEL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf
+      SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip }
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with: { path: models, key: "${{ env.SHA256 }}" }
+      - name: Fetch the pinned model
+        run: |
+          mkdir -p models
+          test -f models/local.gguf || curl -fsSL --retry 3 -o models/local.gguf "$MODEL"
+          echo "$SHA256  models/local.gguf" | sha256sum -c
+      - run: python -m scripts.compose_check --models models

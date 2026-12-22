@@ -22,7 +22,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPBasic
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageDraw
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app import config
 from app.database import SessionFactory
@@ -345,6 +345,11 @@ def sync(request: Request, key: str):
             or job.sync not in ("Not sent", "Check status")
         ):
             raise HTTPException(409, "Core push unavailable")
+        sent = session.scalar(
+            select(func.count()).select_from(EvalJob).where(EvalJob.sync != "Not sent")
+        )
+        if job.sync == "Not sent" and sent >= config.SOAP_WRITE_LIMIT:
+            raise HTTPException(409, "Core write limit reached")
         job.sync = "Pending"
         log(session, job, "Requested core sync", request.state.officer)
     return RedirectResponse(f"/review/{key}", 303)

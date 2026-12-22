@@ -19,7 +19,6 @@ from app import config
 from app.rules import limits_in_use
 from app.vocabulary import expense
 
-READER = "http://127.0.0.1:8091/v1/chat/completions"
 TREATMENTS = {
     "room": ("4.1", "Bed or ward rent, capped per day"),
     "linked": ("4.2", "Professional or theatre fee, reduced with the room rent"),
@@ -120,7 +119,7 @@ def ask(guide, examples, question, schema):
         ]
     messages.append(dict(role="user", content=question))
     response = httpx.post(
-        READER,
+        config.READER_URL + "/v1/chat/completions",
         json=dict(
             messages=messages,
             temperature=0,

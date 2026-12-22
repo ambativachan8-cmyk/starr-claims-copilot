@@ -88,10 +88,16 @@ The written brief and the client's labels disagree, so this is a question for th
 |---|---|
 | Nothing deducted at all, as the brief says | Fails. Every payable claim in the pack has at least one §5.1 item, so approve could never occur. Six labelled approvals lose 0.22% to 1.54%. |
 | Only §5.1 items deducted, any amount | Fails. CLM002 loses only §5.1 items and is labelled partial. |
-| Few §5.1 items, or certain kinds | Fails. CLM002 has three items of kinds that also appear in approvals, and CLM017 is approved with three. |
+| Certain kinds of §5.1 item, or few of them | Fails. We tried all 255 combinations of the eight item kinds and none fits. CLM017 is approved with three items and CLM002 is partial with three. |
+| Plan, age or length of stay | Fails. Approvals and the partial overlap on each. |
+| Small total loss from any cause | Fits all 20, and gives the same answer as our rule on all 60 claims. |
 | §5.1 deductions are small | Fits all 20. The labels place the line between 1.54% and 9.12% of the bill, or between ₹2,050 and ₹3,000. |
 
 So the labels support a size limit but not its value. The build uses 5% of the bill, about the middle of that range, in one constant (`MINOR_EXCLUSIONS`). The choice changes the word on the decision and never the rupees. Among the 40 unlabelled claims, a 2% line would change two decisions, CLM048 (2.27%) and CLM054 (3.84%). An approval that removes personal items says so and names the amount. Any room cut, sub-limit or co-pay is partial at every size.
+
+The labels cannot tell our rule from "small total loss from any cause", because no claim in the pack has a small room cut. We chose the stricter one, since a reduced fee is not "pay in full". Only one labelled claim, CLM002, sits above the line without another cut, so the evidence is thin and the constant needs the client's answer.
+
+The clauses we cite match the client's `policy_clauses` on all 20. We also cite §7.4 on the two tampered claims, which the client names in its reason text.
 
 ## Trade-offs and failure behavior
 
