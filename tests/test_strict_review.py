@@ -1,14 +1,18 @@
 """Each test pins a defect that an outside review reproduced on 23 Dec."""
 
 import io
-from time import monotonic
+from contextlib import suppress
+from socketserver import StreamRequestHandler, ThreadingTCPServer
+from threading import Thread
+from time import monotonic, sleep
 
+import httpx
 import numpy as np
 import pymupdf
 import pytest
 from PIL import Image
 
-from app import pages
+from app import config, files, pages
 
 
 def saved(image, kind, **options):
@@ -57,3 +61,47 @@ def test_a_hostile_pdf_cannot_hold_the_service(monkeypatch):
     # The next claim gets a fresh process.
     monkeypatch.setattr(pages, "PDF_SECONDS", 60)
     assert len(pages.render(good)) == 1
+
+
+@pytest.fixture
+def host(monkeypatch):
+    """A web server on this machine that answers with the bytes a test gives it."""
+    answer = dict(first=b"", drip=b"")
+
+    class Reply(StreamRequestHandler):
+        def handle(self):
+            self.rfile.readline()
+            self.wfile.write(answer["first"])
+            for letter in answer["drip"]:
+                sleep(0.2)
+                self.wfile.write(bytes([letter]))
+
+        def finish(self):
+            with suppress(OSError):
+                super().finish()
+
+    server = ThreadingTCPServer(("127.0.0.1", 0), Reply)
+    server.daemon_threads, server.block_on_close = True, False
+    server.handle_error = lambda *_: None
+    Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setattr(config, "LOCAL_FIXTURES", address)
+    yield address, answer
+    server.shutdown()
+
+
+def test_a_server_that_never_ends_its_headers_is_cut_off(host, monkeypatch):
+    address, answer = host
+    monkeypatch.setattr(files, "MAX_SECONDS", 1)
+    answer.update(first=b"HTTP/1.1 200 OK\r\nX-Pad: ", drip=b"a" * 60)
+    start = monotonic()
+    with pytest.raises(ValueError, match="Download limit"):
+        files.fetch(address + "/bill.pdf")
+    assert monotonic() - start < 5
+
+
+def test_a_redirect_to_nowhere_is_a_refused_file_not_a_crash(host):
+    address, answer = host
+    answer.update(first=b"HTTP/1.1 304 Not Modified\r\n\r\n")
+    with pytest.raises(httpx.HTTPStatusError):
+        files.fetch(address + "/bill.pdf")
