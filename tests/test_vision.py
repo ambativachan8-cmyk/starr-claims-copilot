@@ -63,6 +63,18 @@ def test_forgery_is_named_on_a_bill_ocr_could_not_follow():
     assert skipped["flags"] == [] and skipped["issues"]
 
 
+def test_a_date_from_a_side_panel_is_not_a_skipped_bill_row():
+    beside = BILL.replace("Pharmacy 5,000.00", "Date discharged 5\n5,000.00\nPharmacy")
+    beside = beside.replace("29,500", "69,500")
+    honest = TRANSCRIPT | dict(total="69,500.00")
+    found = second(beside, honest)
+    assert found["flags"] == ["total_mismatch"]
+    assert found["fields"]["total_billed"] == 29500
+    # A small amount printed like the others still counts as skipped.
+    small = second(beside.replace("discharged 5\n", "sheet 5.00\n"), honest)
+    assert small["flags"] == [] and small["issues"]
+
+
 def test_words_only_the_model_saw_need_an_officer():
     docs = documents(BILL, SUMMARY.replace("Diagnosis: Pneumonia", "~~ ~~"))
     vision.merge(docs[1], dict(kind="discharge", diagnosis="Dengue fever"))

@@ -151,10 +151,15 @@ def merge_facts(doc, answer):
 
 def skipped_money(doc, rows, total_row):
     """An amount printed inside the table that the model left out."""
-    return any(
-        index not in rows and MONEY_ROW.match(doc["rows"][index]["text"])
-        for index in range(min(rows), total_row)
-    )
+    texts = [row["text"] for row in doc["rows"]]
+    paise = all(re.search(r"\.\d\d\b", texts[index]) for index in rows)
+    for index in range(min(rows), total_row):
+        match = MONEY_ROW.match(texts[index])
+        # Beside amounts like 4,515.00, a bare 4 is a quantity or a piece of a date.
+        stray = match and paise and re.fullmatch(r"\d\d?", match[2])
+        if index not in rows and match and not stray:
+            return True
+    return False
 
 
 def merge_bill(doc, answer):
