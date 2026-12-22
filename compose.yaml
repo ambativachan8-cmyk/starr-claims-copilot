@@ -29,6 +29,8 @@ services:
       VISION_ENABLED: ${VISION_ENABLED:-false}
       READER_INPUT_INR: ${READER_INPUT_INR:-0}
       READER_OUTPUT_INR: ${READER_OUTPUT_INR:-0}
+      READER_DAILY_INR: ${READER_DAILY_INR:-150}
+      READER_TOTAL_INR: ${READER_TOTAL_INR:-1100}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u;u.urlopen('http://127.0.0.1:8080/health',timeout=3)"]

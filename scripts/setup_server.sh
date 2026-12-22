@@ -67,6 +67,14 @@ fi
 chmod 755 private && chmod -R a+rX private/models private/pack
 
 docker compose $profiles up --build --wait --wait-timeout 900 -d
+# With a wrong sandbox login no policy can be read and every claim goes to an officer.
+docker compose exec -T desk python -c "
+from app.core import Core
+core = Core()
+try: core.policy('LOGIN-CHECK')
+except Exception: pass
+raise SystemExit(not core.token)" ||
+  { echo "The sandbox login failed, or the sandbox did not answer. Check SOAP_USER and SOAP_PASSWORD in .env and run this again."; exit 1; }
 if [ ! -f private/history-loaded ]; then
   docker compose --profile history run --rm history
   touch private/history-loaded

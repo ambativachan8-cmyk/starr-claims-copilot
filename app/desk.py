@@ -120,7 +120,11 @@ def queue(request: Request):
             refresh=any(j.status in ("queued", "processing") for j in jobs),
             median=round(statistics.median(times) / 60, 1) if times else None,
             waiting=[
-                j for j in jobs if j.result and not j.action and j.channel != "history"
+                j
+                for j in jobs
+                if (j.result or j.status == "failed")
+                and not j.action
+                and j.channel != "history"
             ],
             reading=statistics.median(
                 [sum(j.trace["times"].values()) for j in jobs if j.trace] or [0]
@@ -184,6 +188,13 @@ def answer(job, question):
     return dict(text="I couldn't find evidence for that in this claim.")
 
 
+def open_query(job):
+    """A query the core has not seen may still get its outcome. The rest is final."""
+    return (
+        job.action and job.action["decision"] == "query" and job.sync == "Not sent"
+    )
+
+
 def detail(request, key, question=""):
     with SessionFactory() as session:
         job = get_job(session, key)
@@ -218,7 +229,9 @@ def detail(request, key, question=""):
             )
             if question and job.trace
             else None,
+            follow_up=open_query(job),
             writes=config.SOAP_WRITES and job.channel != "eval",
+            hook_only=config.SOAP_WRITES and job.channel == "eval",
         ),
     )
 
@@ -263,10 +276,14 @@ def action(
     decision: Decision = Form(),
     amount: int = Form(ge=0),
     reason: str = Form(min_length=3, max_length=500),
+    replaces: str = Form(""),
 ):
     with SessionFactory.begin() as session:
         job = get_job(session, key)
-        if job.status != "ready" or job.action:
+        earlier = job.action
+        # The form names the query it answers, so a stale page or second click cannot.
+        answers = open_query(job) and replaces == earlier["request_id"]
+        if job.status != "ready" or (earlier and not answers):
             raise HTTPException(409, "Review already saved or analysis incomplete")
         billed = job.result["fields"]["total_billed"] or 0
         proposal = (job.result["decision"], job.result["payable_amount"])
@@ -300,17 +317,24 @@ def action(
             at=datetime.now(timezone.utc).isoformat(),
             request_id=new_job_id(),
         )
+        # Checked again as it is written, so only one of two officers can save.
+        unchanged = [EvalJob.action.is_(None)]
+        if earlier:
+            change["earlier"] = earlier
+            unchanged = [
+                EvalJob.action["request_id"].as_string() == replaces,
+                EvalJob.sync == "Not sent",
+            ]
         changed = session.execute(
-            update(EvalJob)
-            .where(EvalJob.id == key, EvalJob.action.is_(None))
-            .values(action=change)
+            update(EvalJob).where(EvalJob.id == key, *unchanged).values(action=change)
         )
         if not changed.rowcount:
             raise HTTPException(409, "Already reviewed")
         log(
             session,
             job,
-            f"{mode} proposal · {decision} · {rupees(amount)} · {reason.strip()}",
+            ("Answered the query · " if earlier else "")
+            + f"{mode} proposal · {decision} · {rupees(amount)} · {reason.strip()}",
             request.state.officer,
         )
     return RedirectResponse(f"/review/{key}", 303)

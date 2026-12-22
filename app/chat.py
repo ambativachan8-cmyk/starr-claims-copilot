@@ -94,6 +94,9 @@ def search(trace, result, asked):
     tie, checked facts and policy beat raw page text, then the shorter fact wins."""
     facts = [(fact, words(fact[0])) for fact in evidence(trace, result)[1:]]
     spread = {word: sum(word in seen for _, seen in facts) for word in asked}
+    if sum(not count for count in spread.values()) * 2 > len(asked):
+        # "Patient's blood group" shares one word with the patient's name. That is no answer.
+        return None
     scores = [
         (
             sum(1 / spread[w] for w in asked & seen),

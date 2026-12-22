@@ -74,6 +74,7 @@ def test_chat_survives_a_dead_model(claim, monkeypatch):
         ("Is there any fraud?", "no flag"),
         ("Why was this approved?", "Proposal: "),
         ("Who won the cricket match?", "couldn't find"),
+        ("What is the patient's blood group?", "couldn't find"),
     ],
 )
 def test_without_a_model_the_desk_still_finds_the_right_evidence(

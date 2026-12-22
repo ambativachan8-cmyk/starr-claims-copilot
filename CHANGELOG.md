@@ -49,7 +49,7 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Add a check that installs the whole stack from nothing, kills it mid-claim and carries on.
 - Give officers named logins, India time, lakh grouping, plain reasons and a link to the earlier claim behind a duplicate.
 
-**Second reading and hosted model.** Built and tested with stand-in replies. Not yet scored with a real model.
+**Second reading and hosted model.** Built and tested with stand-in replies, then [scored with a real model](EVIDENCE.md#with-and-without-the-hosted-model).
 
 - Read a doubtful claim's pages again with a vision model before asking an officer or raising a flag. Code keeps only what the OCR text and the bill's own arithmetic support.
 - Accept any OpenAI-compatible model, and show what each claim cost in rupees.
@@ -94,6 +94,25 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Try the next address of a file host when one address is down.
 - Load the certificate store once instead of for every file.
 - Show officers a page that explains a slip in the form. It had been raw JSON. Show fraud flags in the queue.
+
+## 23 December 2026 · Live in Mumbai
+
+The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on one Google Cloud server. [Hosting](docs/HOSTING.md) lists what was proven there and what was not.
+
+- Borrow the AWS role with the server's real Google identity. Bedrock answered with the one allowed model and refused another.
+
+**Testing the live server found a double payment.** An invented claim held two photos of one bill. The server read the number on one of them as `SMMH/327/I1P` instead of `SMMH/327/IP`, counted two bills and approved ₹181,600 where ₹90,800 was due. The laptop had read both correctly.
+
+- Two bills in one claim with the same total and as many rows are now one bill. If their numbers truly differ, an officer decides.
+- A bill number that differs only by look-alike characters, such as O and 0, now counts as the same bill across claims.
+- Stop calling the hosted model after ₹150 in a day or ₹1,100 in all and let the rules carry on. The evaluation address is public, so a stranger could have spent the credit.
+- Run a claim again when the same request comes back after a core outage. The old answer, a query for ₹0, used to be repeated.
+- Stop dead or malformed links from holding up the only worker or losing the other files.
+- Let an officer record the outcome of a query once the hospital replies. Every other decision stays final.
+- Say why a claim failed, list it as waiting, and show a page when the login is cancelled.
+- Say "no evidence" when most words of a question appear nowhere in the claim.
+- Stop the installer when the sandbox refuses its login. Without it every claim goes to an officer.
+- Move the pilot into a [rollout plan](docs/ROLLOUT.md) with five days, owners and risks.
 
 ## M7 · Pending
 

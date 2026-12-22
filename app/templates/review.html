@@ -2,10 +2,14 @@
 {% macro source(item,label) -%}
 {% if item is defined and item is not none %}<a class="source" href="/review/{{job.id}}/page/{{item.page}}?row={{item.row}}" data-p="{{item.page}}" data-row="{{item.row}}" data-y="{{t.docs[item.page].rows[item.row].y}}" title="File {{t.docs[item.page].file}}, page {{t.docs[item.page].number}} · {% if t.docs[item.page].rows[item.row].model %}Read by the vision model{% else %}OCR {{t.docs[item.page].rows[item.row].confidence}}%{% endif %}">{{label}} <sup>p{{item.page+1}}</sup></a>{% else %}{{label}}{% endif %}
 {%- endmacro %}
+{% macro activity() %}<h2>Activity</h2>{% for e in events %}<p><small>{{e.at|india}} · {{e.actor|title}}</small>{{e.message}}</p>{% endfor %}{% endmacro %}
 {% block content %}
 <a href="/">‹ Queue</a>
 <div class="top"><h1>{{job.claim_id}}</h1><small>{{job.policy_number}} · {{'Network' if job.network else 'Out of network'}} · {{channels[job.channel]}}</small></div>
-{% if not t %}<section><h2>{{job.status|title}}</h2><p>{{job.progress}} · Attempt {{job.attempts}} {{job.error_message or ''}}</p></section>
+{% if not t %}<section><h2>{{job.status|title}}</h2><p>{{job.progress}} · Attempt {{job.attempts}}{% if job.status!='failed' %} {{job.error_message or ''}}{% endif %}</p>
+{% if job.status=='failed' %}<p class="alert"><b>Reason</b> · {{job.error_message or 'The analysis stopped before it finished'}}</p>
+<p><b>Next step</b> · <a href="/">Upload the claim again</a> with clearer or fewer files, or handle it by hand.</p>{% endif %}</section>
+<section>{{activity()}}</section>
 {% else %}
 <div class="split">
 <div class="ledger">
@@ -38,23 +42,25 @@
 {% set care=t.interpretation.care or {} %}
 {% for code,words in care.items() %}<p><a href="#c{{code}}">§{{code}}</a> may apply. {% if words.record %}The model reads “{{words.record}}”{% if words.policy %}, the policy says “{{words.policy}}”{% endif %}{% else %}The model gave no words we could find in the record{% endif %}</p>{% endfor %}
 {% if t.interpretation.limits %}<details><summary>How the model read this policy</summary>
-<table><thead><tr><th>Limit & words quoted</th><th class="num">Rule in use</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>Limit & words quoted</th><th class="num">Rule in use</th></tr></thead><tbody>
 {% for l in t.interpretation.limits %}<tr><td>{{l.subject}} · §{{l.code}} p{{l.page}}<small>{% if l.found %}“{{l.found.quote}}”{% else %}No exact quote found, so the reading was dropped{% endif %}</small></td><td class="num">{{l.rule}}<small>{% if not l.found %}Not confirmed{% elif l.found.value==l.held %}Model agrees{% else %}Model reads {{l.model}}{% endif %}</small></td></tr>{% endfor %}
-</tbody></table><small>The rules decide the amount. A difference here is for an officer to raise, and a rule whose number has left the policy always stops the claim.</small></details>{% endif %}</div>
+</tbody></table></div><small>The rules decide the amount. A difference here is for an officer to raise, and a rule whose number has left the policy always stops the claim.</small></details>{% endif %}</div>
 {% if t.policy %}<small>{{t.policy.file}}</small>
 {% for code,citation in t.policy.clauses.items() if code in t.needed or code in care or code in t.interpretation.readings|map(attribute='code') %}<article id="c{{code}}"><b>§{{code}} · p{{citation.page}}</b> {{citation.text}}</article>{% endfor %}
 <details><summary>Wording fingerprint</summary><small>{{t.policy.sha256}}</small></details>{% endif %}</section>
 <section id="action"><h2>Officer decision</h2>
 {% if job.action %}<b>{{job.action.mode}} · {{job.action.decision|title}} · {{job.action.amount|money}}</b><p>{{job.action.officer|default('Officer')|title}} · {{job.action.reason}}</p>{% if job.action.adjustment %}<p>Officer adjustment · {{r.payable_amount|money}} {{ "−" if job.action.adjustment<0 else "+" }} {{job.action.adjustment|abs|money}} = {{job.action.amount|money}}</p>{% endif %}
 {% if writes and job.sync in ['Not sent','Check status'] %}<form method="post" action="/review/{{job.id}}/sync"><button>{{'Send to sandbox' if job.sync=='Not sent' else 'Reconcile again'}}</button></form>{% endif %}
-{% else %}<form method="post" action="/review/{{job.id}}/action">
+{% if follow_up %}<p class="note"><b>Record the outcome after the hospital replies</b></p>{% endif %}{% endif %}
+{% if follow_up or not job.action %}<form method="post" action="/review/{{job.id}}/action">
+{% if follow_up %}<input type="hidden" name="replaces" value="{{job.action.request_id}}">{% endif %}
 <div class="facts"><label>Decision<select name="decision">{% for value in ['approve','partial','reject','query'] %}<option value="{{value}}" {% if r.decision==value %}selected{% endif %}>{{value|title}}</option>{% endfor %}</select></label>
 <label>Amount in rupees<input type="number" name="amount" value="{{r.payable_amount|int}}" required min="0"></label></div>
 <label>Reason for accepting or overriding<textarea name="reason" required minlength="3" maxlength="500"></textarea></label>
 <button>Save officer decision</button></form>{% endif %}
-<p>Core · {{job.sync}}{% if not writes %} · Sending is switched off{% endif %}</p>
+<p>Core · {{job.sync}}{% if hook_only %} · Claims from the evaluation API are never sent to the core. Upload a claim to try it.{% elif not writes %} · Sending is switched off{% endif %}</p>
 {% if job.receipt %}<pre>{{job.receipt|tojson(indent=2)}}</pre>{% endif %}</section>
-<section><h2>Activity</h2>{% for e in events %}<p><small>{{e.at|india}} · {{e.actor|title}}</small>{{e.message}}</p>{% endfor %}
+<section>{{activity()}}
 <details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{stages[step]}} · {{seconds|round(2)}} s</p>{% endfor %}<p>Model cost · ₹{{'%.2f'|format(t.model_inr or 0)}}</p></details></section>
 </div>
 <aside id="evidence">

@@ -462,6 +462,23 @@ def test_blurred_copy_of_an_invoice_is_not_a_conflict():
     assert join_bills([clear, blurred])[1]
 
 
+def test_a_bill_photographed_twice_is_paid_once_even_if_its_number_was_misread():
+    def twice(first, second):
+        pages = documents(BILL, BILL)
+        for page, number in zip(pages, (first, second)):
+            page["observations"]["bill_number"] = dict(value=number, row=0, page=0)
+        return join_bills(pages)
+
+    # On the live server the second photo of "SMMH/327/IP" read as "SMMH/327/I1P", and
+    # the claim was approved for twice its bill.
+    for misread in ("SMMH/327/I1P", "5MMH/327/1P"):
+        bills, issues = twice("SMMH/327/IP", misread)
+        assert len(bills) == 1 and not issues
+    # A number that truly differs may be a second bill, so an officer decides.
+    bills, issues = twice("SMMH/327/IP", "SMMH/328/IP")
+    assert len(bills) == 1 and issues
+
+
 def test_a_retry_waits_longer_each_time_and_lets_new_claims_go_first(monkeypatch):
     create_tables()
     with SessionFactory.begin() as session:

@@ -15,7 +15,8 @@ text and expense names. The third also sees the discharge summary.
 import json
 import re
 from hashlib import sha256
-from time import monotonic, sleep
+from threading import Lock
+from time import monotonic, sleep, strftime
 
 import httpx
 
@@ -142,11 +143,34 @@ CARE_ANSWER = dict(type="object", required=["treatment", "listed", "3.1", "5.2"]
 SPENT = []
 
 
-def cost_inr():
-    read, written = (sum(column) for column in zip((0, 0), *SPENT))
+def cost_inr(calls=SPENT):
+    read, written = (sum(column) for column in zip((0, 0), *calls))
     return (
         read * config.READER_INPUT_INR + written * config.READER_OUTPUT_INR
     ) / 1_000_000
+
+
+# What the model has cost, day by day. It is a file so that a restart cannot reset the limits.
+LEDGER = config.STATE / "model_spend.json"
+ledger_lock = Lock()
+
+
+def ledger(extra=0.0):
+    """Add to today's cost, then return (today, all days) in rupees."""
+    with ledger_lock:
+        days = json.loads(LEDGER.read_text()) if LEDGER.exists() else {}
+        day = strftime("%Y-%m-%d")
+        if extra:
+            days[day] = days.get(day, 0) + extra
+            draft = LEDGER.with_suffix(".new")
+            draft.write_text(json.dumps(days))
+            draft.replace(LEDGER)
+        return days.get(day, 0), sum(days.values())
+
+
+def spend(read, written):
+    SPENT.append((read, written))
+    ledger(cost_inr([(read, written)]))
 
 
 # After two calls in a row with no answer at all, skip the model for a minute. The rules carry
@@ -157,6 +181,9 @@ silence = dict(count=0, until=0.0)
 def send(body, headers, timeout):
     if monotonic() < silence["until"]:
         raise httpx.ConnectError("The model did not answer a moment ago")
+    for used, limit in zip(ledger(), (config.READER_DAILY_INR, config.READER_TOTAL_INR)):
+        if 0 < limit <= used:
+            raise httpx.ConnectError("The model has used its budget")
     try:
         response = httpx.post(
             config.READER_URL + "/v1/chat/completions",
@@ -165,7 +192,10 @@ def send(body, headers, timeout):
             timeout=timeout,
             trust_env=False,
         )
-    except httpx.TransportError:
+    except httpx.TransportError as error:
+        if isinstance(error, httpx.ReadTimeout):
+            # It may have been answered and billed after we stopped waiting.
+            spend(0, body["max_tokens"])
         silence["count"] += 1
         if silence["count"] > 1:
             silence["until"] = monotonic() + 60
@@ -205,7 +235,7 @@ def ask(guide, examples, question, schema, max_tokens=80, timeout=20):
         sleep(2**attempt)
     reply = response.raise_for_status().json()
     usage = reply.get("usage") or {}
-    SPENT.append((usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)))
+    spend(usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0)
     return decode(reply["choices"][0]["message"]["content"], schema)
 
 

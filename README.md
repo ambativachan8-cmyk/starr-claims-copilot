@@ -2,13 +2,15 @@
 
 An officer can open a recommendation, select a bill line, see the highlighted scan, follow the policy clause and record a reasoned decision. A discrepancy stops automatic approval while preserving the estimated amount. Synthetic competition data only.
 
-**Status on 22 Dec 2026** • Exercised on this machine over HTTP with live sandbox lookups. Not yet hosted, so there is no public URL or published login. M7 waits for the 23 Dec release.
+**Live desk** • <https://starr.34-93-14-134.sslip.io>, on one server in Mumbai since 22 Dec 2026. Every desk page needs a login. The reviewer login will be listed here. None is published yet. [Health check](https://starr.34-93-14-134.sslip.io/health) answers without one.
 
-[Architecture and rollout](ARCHITECTURE.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
+**Status on 23 Dec 2026** • Exercised on a laptop over HTTP with live sandbox lookups, then [hosted](docs/HOSTING.md). M7 waits for the 23 Dec release, 10 AM IST.
+
+[Architecture](ARCHITECTURE.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
 
 ## Run from a fresh checkout
 
-Use Python 3.14, English Tesseract 5 and the organizer's pack outside the checkout. Extract to a private, non-synced India-local directory. The default layout has sibling folders `data/` and `starr-claims-copilot/`. Only the three policy PDFs under `data/policies/` belong on a deployed service. Never copy the claims, credentials, member snapshots or labels into Git or a container build context.
+Use Python 3.14, English Tesseract 5 and the organizer's pack outside the checkout. Extract to a private, non-synced India-local directory. The default layout has sibling folders `data/` and `starr-claims-copilot/`. A server needs the three policy PDFs under `data/policies/`. The installer also loads the synthetic past claims there, so that a repeated bill is caught. Never copy the claims, credentials, member snapshots or labels into Git or a container build context.
 
 ```powershell
 python -m venv .venv
@@ -19,7 +21,7 @@ python -m venv .venv
 
 Set environment values from [.env.example](.env.example) before starting. Use private environment injection on synced machines. Use the organizer's SOAP_USER and SOAP_PASSWORD for sandbox lookups. Missing membership or policy wording sends the proposal to review. Put Tesseract on PATH, at the standard Windows installation path, or set TESSERACT to the executable.
 
-**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. A nonlocal request cannot open the desk without configured credentials. A public judge experience and safe test account still need verification before release. Never use real patient data.
+**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
 
 For this Windows workspace, `.\.venv\Scripts\python -m scripts.local` runs a separate loopback-only configuration. It reads sandbox access from the pack README into process memory, sets local storage under %LOCALAPPDATA%/StarrReview, permits only the local fixture server in addition to normal HTTPS, and disables all decision pushes. Run one server at a time. The model is a separate process.
 
@@ -53,6 +55,7 @@ Any server that speaks the OpenAI chat format can replace the local model. Use o
 | READER_ROLE | On a Google Cloud server, an AWS role to borrow instead of a key. See [hosting](docs/HOSTING.md) |
 | VISION_ENABLED | true only for a model that can see. It gives doubtful pages a [second reading](ARCHITECTURE.md#the-second-reading) and is off by default |
 | READER_INPUT_INR, READER_OUTPUT_INR | ₹ per million tokens, so each claim shows what it cost |
+| READER_DAILY_INR, READER_TOTAL_INR | After this many ₹ in a day, or in all, the desk stops calling the model and the rules carry on. The evaluation address is public, so a stranger could spend the credit. They need both prices above. 0 is no limit |
 
 A hosted model also checks which [waiting-period or exclusion clause](ARCHITECTURE.md#which-clause-does-this-treatment-fall-under) a treatment falls under. If it cannot be reached, a claim inside the 24-month wait goes to an officer.
 
@@ -95,7 +98,7 @@ Supply the variables in .env.example privately. Set POLICY_DIR to the three word
 
 ### Public host
 
-Any single Ubuntu 24.04 VM in an Indian region with 2 vCPUs and 4 GB of memory fits this design. Point a domain at it and open ports 80 and 443. The script installs Docker, asks for the secrets, starts everything, loads earlier claims for duplicate checks and tests the model. It downloads a local model only when no hosted one is given. Caddy obtains the HTTPS certificate. Run it again to update.
+Any single Ubuntu 24.04 VM in an Indian region with 2 vCPUs and 4 GB of memory fits this design. Point a domain at it and open ports 80 and 443. The script installs Docker, asks for the secrets, starts everything, checks the sandbox login, loads earlier claims for duplicate checks and tests the model. It stops if the sandbox refuses the login. Compose limits a hosted model to ₹150 a day and ₹1,100 in all. It downloads a local model only when no hosted one is given. Caddy obtains the HTTPS certificate. Run it again to update.
 
 ```sh
 sudo bash scripts/setup_server.sh desk.example.in
@@ -105,7 +108,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 
 ## Feature status
 
-| Area | Implemented locally | Remaining |
+| Area | Implemented | Remaining |
 |---|---|---|
 | M1 | Discovery questions, five-officer pilot, deployment and rollback design | Confirm assumptions with client |
 | M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Real handwriting, sustained load |
@@ -114,8 +117,8 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
 | M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
-| G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
-| Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI. With the hosted model, Hindi print is read and an officer confirms it | Real Hindi handwriting |
+| G1/G2 | Reproducible scorer, robustness tests, trace and action events | Actual hosting bill. The [cost](docs/HOSTING.md#1-the-server) is an estimate |
+| Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI, and the desk is live in Mumbai with no stored AWS key. With the hosted model, Hindi print is read and an officer confirms it | Real Hindi handwriting |
 
 ## AI usage log
 
@@ -125,7 +128,9 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 21 Dec | Codex inspected the brief and starter, wrote and revised OCR, rules, SOAP, worker, UI, tests, scoring, packaging and documentation. | Executed local and sandbox checks documented in EVIDENCE.md. The entrant still needs to review and defend this work personally. |
 | 21 Dec | Local Qwen selects a supported clause treatment. Tesseract reads documents. | Constrained choices, independent rule check and quotation from policy text. A pharmacy misclassification was discarded during testing. |
 | 22 Dec | Claude Code audited the build, found the defects listed in the changelog, rewrote the parser and clause reader, and added tests. A second Claude agent wrote three claim sets, and a third agent a sealed fourth, without seeing this code. | Recorded each first score before fixing anything. Compared old and new code on those sets and on the supplied pack. Rejected a cloud vision model because the OCR text was already right. Checked rounding against the labels when the two sources disagreed. |
-| 22 Dec | Claude Code added the second reading, the hosted reader and the evidence-checked chat. | Tested with stand-in replies, including a model that hides forged totals. Not yet run against a real hosted model. |
-| 22 Dec | Claude Code ran Qwen3-VL on Bedrock Mumbai, then added the treatment check. Separate Claude agents wrote the keyless AWS link and attacked the treatment check. | Scored the same claims with and without the model. The attack proved six faults, each fixed with a test. The keyless link has not met a real server yet. |
+| 22 Dec | Claude Code added the second reading, the hosted reader and the evidence-checked chat. | Tested with stand-in replies, including a model that hides forged totals. The real hosted model came next. |
+| 22 Dec | Claude Code ran Qwen3-VL on Bedrock Mumbai, then added the treatment check. Separate Claude agents wrote the keyless AWS link and attacked the treatment check. | Scored the same claims with and without the model. The attack proved six faults, each fixed with a test. The keyless link met a real server later that day. |
+| 22 Dec | Claude Code helped move the desk to a Google Cloud server in Mumbai. | On the server, AWS accepted the real Google token, Bedrock answered with the allowed model and refused another, and a discarded token was replaced at once. Hourly renewal and recovery after a reboot are not proven there yet. |
+| 23 Dec | Claude Code tested the live server, which approved one invented claim for twice its bill. It fixed that and the smaller gaps in the change log. Separate Claude agents attacked the spending limit, audited the entry against the scoring table and wrote the outage, officer desk and rollout changes. | Every fix has a test. The practice claims were run again before and after. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

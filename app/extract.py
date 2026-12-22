@@ -559,6 +559,16 @@ def read_document(image, page):
     return doc, jpeg
 
 
+def lookalike(serial):
+    """A bill number with the letters and digits that a scan confuses made equal."""
+    return serial.translate(str.maketrans("oilsbzgq", "01158269"))
+
+
+def one_stroke(serial):
+    """Also drop a stroke read twice. "327/IP" on one photo was "327/I1P" on the next."""
+    return re.sub(r"(.)\1+", r"\1", lookalike(serial))
+
+
 def join_bills(docs):
     """Count each invoice once: drop repeated pages, append continuation pages."""
     bills, issues = {}, []
@@ -576,6 +586,18 @@ def join_bills(docs):
         if not serial:
             issues.append("Verify bill number")
             serial = doc.get("digest", str(doc["page"]))
+        if serial not in bills and doc.get("total"):
+            # The same total over as many rows is one bill photographed twice, whatever
+            # number we read. Paying twice is worse than asking which number is right.
+            for key, seen in bills.items():
+                same = (seen["total"] or {}).get("amount") == doc["total"]["amount"]
+                if same and len(seen["lines"]) == len(doc["lines"]):
+                    if one_stroke(serial) != one_stroke(key):
+                        issues.append(
+                            "Two bills with the same total but different numbers"
+                        )
+                    serial = key
+                    break
         bill = bills.get(serial)
         if bill is None:
             bills[serial] = dict(
@@ -699,11 +721,12 @@ def combine(docs, member, prior_bills):
     """Merge all pages of one claim into fields, bill lines, fraud flags and open issues."""
     flags, notes = set(), []
     bills, issues = join_bills(docs)
+    claimed = {lookalike(key): key for key in prior_bills}
     for key, bill in bills.items():
         issues.extend(bill["issues"])
-        if key in prior_bills:
+        if first := claimed.get(lookalike(key)):
             flags.add("duplicate_bill")
-            notes.append(f"Invoice already claimed under {prior_bills[key]}")
+            notes.append(f"Invoice already claimed under {prior_bills[first]}")
         if not bill["total"] or bill["total"].get("carried") or not bill["lines"]:
             issues.append("Incomplete invoice")
         elif mismatch(bill):

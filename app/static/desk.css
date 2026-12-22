@@ -59,6 +59,8 @@ sup,.code{font-size:12px;color:#36677f}
 summary{cursor:pointer;color:var(--sea);font-weight:600}
 #lines td,#lines th{padding:10px 7px}
 #lines table{margin-top:12px}
+h1,p,article,td{overflow-wrap:break-word}
+.top h1{max-width:75%}
 article{border-top:1px solid var(--line);padding:12px 4px;font-size:14px}
 .selected,article:target{background:#fff0ad;color:#3b3117}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}

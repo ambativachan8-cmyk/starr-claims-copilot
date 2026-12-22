@@ -43,3 +43,6 @@ VISION_ENABLED = os.getenv("VISION_ENABLED", "false").lower() == "true"
 # Rupees per million tokens, so every claim can report what it cost.
 READER_INPUT_INR = float(os.getenv("READER_INPUT_INR") or "0")
 READER_OUTPUT_INR = float(os.getenv("READER_OUTPUT_INR") or "0")
+# The evaluation address is public, so a stranger could spend our credit. 0 means no limit.
+READER_DAILY_INR = float(os.getenv("READER_DAILY_INR") or "0")
+READER_TOTAL_INR = float(os.getenv("READER_TOTAL_INR") or "0")

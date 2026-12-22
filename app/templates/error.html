@@ -1,4 +1,6 @@
 {% extends "base.html" %}{% block content %}
-<section role="alert"><h1>{{ 'Nothing was saved' if request.method=='POST' else 'Not found' }}</h1><p>{{message}}.</p>
-<p>Use your browser's Back button to keep what you typed, or <a href="/">open the queue</a>.</p></section>
+{% if login %}<section role="alert"><h1>Officer login needed</h1><p>This desk needs an officer login. Reviewers can find theirs in the project README.</p>
+<p><a href="/">Try the login again</a></p></section>
+{% else %}<section role="alert"><h1>{{ 'Nothing was saved' if request.method=='POST' else 'Not found' }}</h1><p>{{message}}.</p>
+<p>Use your browser's Back button to keep what you typed, or <a href="/">open the queue</a>.</p></section>{% endif %}
 {% endblock %}

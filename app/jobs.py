@@ -3,7 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from app.database import SessionFactory
 from app.models import Event, EvalJob, new_job_id
@@ -19,7 +19,8 @@ def log(session, job, message, actor="system"):
 
 
 def enqueue(claim_id, policy_number, network, files, channel="eval"):
-    """Same request and same engine reuse one job. New code or a failure runs again."""
+    """Same request and same engine reuse one job. New code, a failure or an answer given
+    while the core was unavailable runs again."""
     upload = channel != "eval"
     references = (
         [hashlib.sha256(data).hexdigest() for data in files] if upload else files
@@ -33,11 +34,36 @@ def enqueue(claim_id, policy_number, network, files, channel="eval"):
         query = select(EvalJob).where(EvalJob.fingerprint == fingerprint)
         previous = session.scalar(query)
         if previous:
-            if previous.status == "failed":
-                previous.status, previous.attempts = "queued", 0
-                previous.progress = "Queued"
-                previous.file_urls = [] if upload else files
-                log(session, previous, "Resubmitted after failure")
+            failed = previous.status == "failed"
+            outage = previous.status == "ready" and (previous.trace or {}).get(
+                "core_unavailable"
+            )
+            if failed or outage:
+                # The old answer goes now, so nobody reads it as the new one. The bills
+                # stay, so this claim still owns its invoice while it runs again.
+                again = dict(
+                    status="queued",
+                    attempts=0,
+                    progress="Queued",
+                    file_urls=[] if upload else files,
+                    result=None,
+                    trace=None,
+                    error_message=None,
+                )
+                # Checked again as it is written: an officer may just have decided, or a
+                # second identical request may already have restarted it.
+                changed = session.execute(
+                    update(EvalJob)
+                    .where(
+                        EvalJob.id == previous.id,
+                        EvalJob.status == previous.status,
+                        EvalJob.action.is_(None),
+                    )
+                    .values(again)
+                )
+                if changed.rowcount:
+                    reason = "failure" if failed else "the core was unavailable"
+                    log(session, previous, "Resubmitted after " + reason)
                 session.commit()
             return previous.id
         job = EvalJob(

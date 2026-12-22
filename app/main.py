@@ -56,10 +56,11 @@ async def protect_evidence(request, call_next):
 async def explain_error(request, error):
     """An officer who mistypes an amount gets a page, not raw JSON. The API keeps JSON."""
     invalid = isinstance(error, RequestValidationError)
-    signed_in = hasattr(request.state, "officer") and getattr(
-        error, "status_code", 422
-    ) not in (401, 403)
-    if request.url.path.startswith("/api/") or not signed_in:
+    status = 422 if invalid else error.status_code
+    signed_in = hasattr(request.state, "officer") and status not in (401, 403)
+    # A cancelled login or a wrong address is also a page, but only in a browser.
+    browser = status in (401, 404) and "text/html" in request.headers.get("accept", "")
+    if request.url.path.startswith("/api/") or not (signed_in or browser):
         handler = (
             request_validation_exception_handler if invalid else http_exception_handler
         )
@@ -75,8 +76,9 @@ async def explain_error(request, error):
     return templates.TemplateResponse(
         request,
         "error.html",
-        dict(message=message),
-        status_code=422 if invalid else error.status_code,
+        dict(message=message, login=status == 401),
+        status_code=status,
+        headers=getattr(error, "headers", None),
     )
 
 

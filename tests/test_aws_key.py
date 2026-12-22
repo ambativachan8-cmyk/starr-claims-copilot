@@ -171,6 +171,33 @@ def test_a_silent_model_is_left_alone_for_a_minute(monkeypatch):
     assert clauses.silence["count"] == 0
 
 
+def test_the_model_stops_for_the_day_once_its_budget_is_spent(
+    cloud, monkeypatch, tmp_path
+):
+    usage = dict(prompt_tokens=1_000_000, completion_tokens=0)
+    reply = dict(choices=[dict(message=dict(content="yes"))], usage=usage)
+    monkeypatch.setattr(config, "READER_INPUT_INR", 60)
+    monkeypatch.setattr(config, "READER_DAILY_INR", 100)
+    monkeypatch.setattr(config, "READER_TOTAL_INR", 150)
+    monkeypatch.setattr(clauses, "LEDGER", tmp_path / "spend.json")
+    monkeypatch.setattr(
+        clauses.httpx,
+        "post",
+        lambda url, **options: httpx.Response(
+            200, json=reply, request=httpx.Request("POST", url)
+        ),
+    )
+    for _ in range(2):
+        clauses.ask("", [], "", dict(enum=["yes"]))
+    with pytest.raises(httpx.HTTPError):
+        clauses.ask("", [], "", dict(enum=["yes"]))
+    # The next day it may start again, until the total is used up as well.
+    clauses.LEDGER.write_text('{"2026-01-01": 120}')
+    assert clauses.ask("", [], "", dict(enum=["yes"])) == "yes"
+    with pytest.raises(httpx.HTTPError):
+        clauses.ask("", [], "", dict(enum=["yes"]))
+
+
 def test_no_metadata_server_is_an_error_the_desk_already_handles(cloud, monkeypatch):
     def unreachable(*_, **__):
         raise httpx.ConnectTimeout("No metadata server")

@@ -1,17 +1,6 @@
 # How a recommendation becomes a decision
 
-## Discovery before pilot
-
-The brief gives 40,000 claims per month, 10–40 pages each, a four-day turnaround and a session-based core. That implies about 1,333 cases and 13,300–53,300 pages per calendar day on a 30-day average. Peak rates, case complexity and officer capacity are unknown. Averages cannot determine safe staffing.
-
-Observe five officers handling at least two cases each, including a disputed invoice. Time receipt, completeness checks, reading, policy lookup, rework, decision and core posting separately. Reconcile historic timestamps with the regulator's definition of turnaround. Interview claims operations about escalation, fraud operations about investigation costs, and IT about core write ownership, outage handling, hosting and permitted data flows.
-
-Questions to settle before expanding scope
-
-- When is a short payment still an approval? See [the approval line](#the-approval-line). Also confirm paise handling and day-care evidence.
-- Which document proves an accident? The build reads the diagnosis and the history line on the discharge summary. How do we verify continuous coverage, prior utilization, admission versus illness onset, number of eyes and missing annexures?
-- Which timestamp starts the SLA? What constitutes a valid override, who may release it, and which receipt closes the claim?
-- Which origins serve hidden documents, how long are signed URLs valid, and which systems can the insurer certify as India-only?
+Discovery questions, the five-day plan, the pilot, risks, residency and rollback are in [docs/ROLLOUT.md](docs/ROLLOUT.md).
 
 ## Runtime
 
@@ -43,7 +32,7 @@ flowchart LR
     C --> Q
 ```
 
-The deployed process needs policy text, local model files, transient input documents and a persistent state volume. The offline evaluator has separate access to labels. Runtime code does not mount or read the answer set.
+The deployed process needs policy text, a hosted model or local model files, transient input documents and a persistent state volume. The offline evaluator has separate access to labels. Runtime code does not mount or read the answer set.
 
 ## Data model and boundaries
 
@@ -136,21 +125,4 @@ The clauses we cite match the client's `policy_clauses` on all 20. We also cite 
 - The 0.5B model's opinion on which waiting period fits a diagnosis was removed on 22 Dec. It disagreed with the rule on 19 of 40 diagnoses and was wrong each time. The job came back with a hosted 235B model, because [that one passed](EVIDENCE.md#which-clause-a-treatment-falls-under). It runs only when a hosted model is set.
 - The local clause reader never receives patient identity. The hosted treatment check, second reading and chat work on the claim's own pages, so they need a model that runs in India. Chat sees one claim only. With a hosted model it must name the evidence it used, and code drops an answer whose numbers are not in that evidence. Otherwise word matching finds the closest checked fact, clause or page row, or refuses.
 - FastAPI, SQLite and an in-process worker simplify a solo pilot. One process only. Restart requeues processing rows. A second instance could reclaim an active job. Do not scale replicas without expiring leases, a concurrent invoice index, shared private storage and PostgreSQL transaction tests. Use [Playwright](https://github.com/microsoft/playwright) for browser checks outside the service.
-- One Compose stack on one server in an Indian region. No managed platform sits between the claims and the client.
-
-## Rollout and India-only controls
-
-| Stage | Operation | Gate |
-|---|---|---|
-| Baseline | Five officers record at least 100 stratified cases from existing workflow. Include all plans, high values and fraud review. | Compliance confirms timing definitions, residency and authority. |
-| Shadow | Five officers each compare 20 cases without sending writes. Independent reviewer adjudicates disagreements. | Target exact payable on at least 98 of 100 reviewed cases, field F1 ≥0.98, every deduction traceable, no critical missed fraud or unauthorized transfer. |
-| Assisted | Start with 5% of eligible inbound volume, human review on every case, supervisor approval above the insurer's threshold. Recheck daily for a week. | Target median turnaround ≤3 days vs four, no worse p95 or complaint rate, under 5% false fraud referrals and zero duplicate core writes. |
-| Expand | Increase by plan and hospital only after sign-off. Sample routine approvals and review all overrides and queries. | Stop expansion on accuracy drift, unreconciled writes, aged queue or material officer disagreement. |
-
-These are proposed gates, not pilot results. Track turnaround from receipt through final officer decision separately from upload-to-ready time. Publish denominators, p50/p95 by plan and site, queue age, rework minutes, override reason, discrepancy amount, false referrals and unresolved core receipts. At ten busy hours/day the average is about 133 cases/hour. Load-test multiple 40-page claims and burst arrivals against the real CPU budget before sizing workers.
-
-Use an India-region private network for application, disks, keys, inference, logs, backup and restore. Terminate TLS in-region. Disable request-body logs and signed URL logging. Permit only approved file origins plus the contracted Indian core, restrict DNS and outbound routes, and isolate document parsing with CPU/memory limits. Enable SSO, individual roles, short sessions, encrypted storage and a separately retained audit log before real use. Establish retention and deletion periods with compliance and test restore. For this synthetic build, state remains on the local machine until explicitly removed. No background deletion is implemented.
-
-The supplied synthetic pack already resides under a OneDrive path. Sync geography, the organizer's CDN and sandbox origin are unverified. The demonstration uses the provided sandbox for synthetic records only. Do not claim end-to-end residency certification, upload real claims, or expose the test queue to anonymous users.
-
-**Rollback.** Disable writes, stop intake, retain the queue, reconcile every pending RequestId, move new cases to existing manual intake, and notify claims operations. Revert the affected policy configuration and application revision together. Rerun reference and boundary tests and re-enable only after operations signs off.
+- One Compose stack on [one server in Mumbai](docs/HOSTING.md). The one managed service that reads claim pages is the hosted model, Bedrock in Mumbai. An on-prem install can use the local model instead.

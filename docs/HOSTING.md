@@ -12,6 +12,11 @@ carries on with rules only and asks again 30 seconds later. If Bedrock refuses t
 its time, the desk borrows a new one and repeats the call once. It uses the standard library,
 `httpx` and `defusedxml`, all here already. AWS's `botocore` gives the same signature but is a 17 MB install with its own error types.
 
+**Live since 22 December 2026** at <https://starr.34-93-14-134.sslip.io>, build `e0185d0`, with a
+certificate from Let's Encrypt. `/health` answers publicly and every desk page returns 401 without a
+login. SSH is reachable only through Google's IAP. Ports 22, 8011, 8080 and 2019 are closed from the
+internet.
+
 Capitals such as `ACCOUNT_ID` are placeholders. Checked against official docs on 22 December
 2026. **Not verified** marks the rest.
 
@@ -54,9 +59,11 @@ gcloud compute ssh starr-desk --zone=asia-south1-a --tunnel-through-iap
 
 Google recommends the `cloud-platform` scope with access controlled by roles. This account has
 no roles, so do not add any. Point the domain at the address before running
-`scripts/setup_server.sh`. These commands were checked against the reference, **not run**.
+`scripts/setup_server.sh`. A script version of these commands was run on 22 December, and the
+server, network, firewall, address and snapshot schedule exist. Two settings were added that are not
+shown above: deletion protection, and a Google-side stop on 1 February 2027.
 
-**Cost:** about USD 119 for the 40 days to 31 January, from Google's Mumbai price list, with disk,
+**Cost, an estimate and not yet a bill:** about USD 119 for the 40 days to 31 January, from Google's Mumbai price list, with disk,
 address, snapshots and 10 GB of traffic. 18% GST makes it about USD 140, inside the USD 300 trial
 credit. That machine has four real cores, which page reading uses. `e2-standard-2` costs about USD 89
 and is the fallback. A stopped VM still pays for its disk and address.
@@ -115,9 +122,9 @@ Permission policy: one model, one project, one region, short-lived tokens only.
 ```
 
 `CallWithBearerToken` accepts no resource. AWS's policy validator found nothing wrong in either
-document. **Not verified:** the exact text AWS puts in `bedrock-mantle:Model`, which the docs do
-not give. The wildcards accept a bare ID or an ARN. If the first call returns 403, remove that
-condition, retry, then narrow it again.
+document. The docs do not give the exact text AWS puts in `bedrock-mantle:Model`, so the wildcards
+accept a bare ID or an ARN. On the server the Qwen model answered and another model was refused with
+403, so the condition works as written.
 
 Save the two documents as `trust.json` and `permissions.json`:
 
@@ -136,10 +143,18 @@ READER_MODEL=qwen.qwen3-vl-235b-a22b-instruct
 READER_ROLE=arn:aws:iam::ACCOUNT_ID:role/starr-reader
 READER_INPUT_INR=55
 READER_OUTPUT_INR=277
+READER_DAILY_INR=150
+READER_TOTAL_INR=1100
 ```
 
-The last two are AWS's Mumbai price, $0.62 and $3.13 per million tokens, at about ₹88 to the
-dollar. They only feed the cost shown on each claim.
+The two prices are AWS's Mumbai price, $0.62 and $3.13 per million tokens, at about ₹88 to the
+dollar. They feed the cost shown on each claim and the daily limit.
+
+**Spending limit:** the evaluation address is public, so a stranger could spend our credit, and AWS
+closes this kind of account when the credit runs out. After `READER_DAILY_INR` rupees in a day or
+`READER_TOTAL_INR` in all, the desk stops calling the model and the rules carry on. Compose sets 150
+and 1,100. The count is kept in `model_spend.json` beside the database, so a restart does not reset
+it. A call that times out is counted at its full length, because AWS may still bill it.
 
 **Where the role is borrowed:** `READER_STS_REGION`, Mumbai by default. That endpoint is on by
 default, answers from outside AWS, and keeps the exchange in India. AWS advises regional endpoints:
@@ -153,12 +168,13 @@ Check from inside the container. It prints a length, never the token:
 docker compose exec -T desk python -c "from app.aws_key import bearer; print(len(bearer()))"
 ```
 
-**Verified on 22 December** from a laptop. `app/aws_key.py` signed a real short-lived AWS session
-and Bedrock in Mumbai accepted it for page images and clauses. Only Google and STS were played by a
-stand-in. GitHub runs the whole Compose stack this way on every push, with a pretend model too.
+**Verified on 22 December** on the server, with nothing pretend. A container reached the metadata
+address, STS accepted the real Google token and lent the role for one hour, and Bedrock in Mumbai
+answered. After the desk discarded its token it got a fresh one at once. No local model was
+downloaded or started. GitHub runs the whole Compose stack on every push with a pretend Google, AWS
+and model.
 
-**Not verified** until the VM exists: a container reaching the metadata address, STS accepting the
-real Google token, and the service control policy allowing this new role.
+**Not verified** on the server yet: the hourly renewal, and recovery after a reboot.
 
 ## 3. Where claim data goes
 

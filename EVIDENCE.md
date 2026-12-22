@@ -1,6 +1,6 @@
-# Evidence register · 22 December 2026 IST
+# Evidence register · 23 December 2026 IST
 
-**Scope** • Native Windows service on one laptop, synthetic organizer data and the remote sandbox. Not hosted, so nothing here proves the live link. No official hidden score is known. No points are claimed.
+**Scope** • Synthetic organizer data and the remote sandbox. [The live server](#on-the-live-server) has its own section. Everything else ran on one Windows laptop. No official hidden score is known. No points are claimed.
 
 ## What we measured
 
@@ -40,6 +40,32 @@ These are regression results. The claims guided the fixes, so they say nothing a
 - Unreadable text still goes to an officer, and that is the intended result.
 
 **What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
+
+## On the live server
+
+Measured on 23 Dec IST on the 4-core server in Mumbai, with the hosted model and live sandbox lookups.
+
+**The 60 past claims, as an officer sees them.**
+
+| Against the 20 organizer labels | Result |
+|---|---:|
+| Decisions | 20/20 |
+| Payable exact | 20/20 |
+| Fields, five per claim | 100/100, F1 1.00 |
+
+- Processing took a median of 7.0 s a claim and at most 19.6 s. The model cost ₹0.16 a claim on average and ₹1.16 at most. Seven of the 60 needed a second reading.
+- The first load ran with a wrong sandbox password and was thrown away. All 60 were read again after the fix. Because the retries finished out of order, two honest claims were first marked as duplicates of later ones. Those four claims were run again in the order they arrived.
+
+**Twelve invented claims through the evaluation API**, in a throwaway copy of the live container. They are redrawn from the reviewer's set below, so this is a regression result.
+
+| Build | Decisions | Payable exact | Fraud flags | Fields | Median s | Max s |
+|---|---:|---:|---:|---:|---:|---:|
+| `e0185d0`, three runs | 12/12 | 11/12 | 12/12 | 59/60 | 9.4 to 10.9 | 20.0 |
+| With the fix below, one run | 12/12 | 12/12 | 12/12 | 60/60 | 10.3 | 16.1 |
+
+The miss was serious. Two photos of one bill were counted as two bills, and the claim was approved for ₹181,600 instead of ₹90,800. The server's page reader saw an extra stroke in one bill number, and the laptop's did not. No local test could have shown it. [The change log](CHANGELOG.md) describes the fix.
+
+A hard kill in the middle of a claim recovered with the right amount in 21 to 23 s, including the restart.
 
 ## Damaged photos
 
@@ -176,21 +202,21 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | End to end | 2.78 | 7.50 |
 
 - Live sandbox lookup has a median of 5.2 s and a maximum of 13.5 s. It runs beside page reading. Two claims sent over HTTP during a 60-claim backfill finished in 11.6 s and 9.3 s.
-- Metered fees are ₹0 per claim with the local model and about ₹0.11 with the hosted one. Hosting is not bought yet, and [about $66 a month](docs/HOSTING.md) is an estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
+- Metered fees are ₹0 per claim with the local model. With the hosted one they were ₹0.11 on practice claims and ₹0.16 on the server. The server costs [about $119 for 40 days](docs/HOSTING.md#1-the-server) before tax, by estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
 - One laptop, one run at a time. This is not a capacity test.
 
 ## Rubric
 
 | Row | Observed evidence | Open risk |
 |---|---|---|
-| M1 · 8 | [Architecture](ARCHITECTURE.md) defines a five-officer pilot, thresholds, outage response and rollback. | No real pilot or certified data path. |
+| M1 · 8 | [The rollout plan](docs/ROLLOUT.md) defines five days, a five-officer pilot, thresholds, risk owners and rollback. | No real pilot or certified data path. |
 | M2 · 18 | All 60 claims processed. PDF and image upload, five page kinds, joined two-page bills, progress and retries. [Tests](tests/test_robustness.py). | Unfamiliar layouts need an officer more often. No sustained load test. |
 | M3 · 20 | 20/20 exact amounts. Every line carries a reason and a clause quoted from the policy PDF. | The approval line needs confirmation. |
 | M4 · 10 | All four flags correct on the organizer labels. A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 162 tests. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 203 tests. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Real handwriting is not measured. |
 
 ## How to repeat this
@@ -199,8 +225,8 @@ The README has the commands. The scorer runs the production analysis in pack ord
 
 ## Release gate
 
-1. Approve the public repository and the India-region host.
-2. Set the HTTPS origin, private credentials and storage. Load earlier claims with `scripts.backfill`.
+1. Done: public repository, Mumbai server, HTTPS, private credentials and earlier claims.
+2. Publish a reviewer login that can reach only synthetic claims.
 3. From another network, send a fresh claim to the public address. Check the poll URL, the evidence, an override and a restart.
 4. Ship M7 with before and after tests, then refresh this page.
 5. The entrant explains the code unaided and approves the submission. Both links lock.
