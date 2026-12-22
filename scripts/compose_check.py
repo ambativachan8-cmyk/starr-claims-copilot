@@ -189,7 +189,7 @@ def main():
         MODEL_DIR=str(options.models.resolve()),
         SOAP_USER="check",
         SOAP_PASSWORD="check",
-        OFFICER_PASSWORD="",
+        OFFICER_PASSWORD=secrets.token_urlsafe(12),
         OFFICERS=f"asha:{password}",
         EVAL_HOOK_ENABLED="true",
         LLM_ENABLED="true",
