@@ -26,6 +26,7 @@ from app.vocabulary import (
     NO_COLON_NEEDED,
     OTHER_LABELS,
     PAGE_KINDS,
+    REDUCTION,
     SUBTOTAL,
     TOTAL,
     LABEL_WORDS,
@@ -77,6 +78,7 @@ MONEY_CELL = re.compile(rf"(?:(?:rs\.?|inr|₹)\s*)?({AMOUNT})(?:\s?/\s?-)?\W*",
 TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
+CONTRADICTED = "A bill row where quantity × rate is not its amount"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
 # "Bed charges 3 12,500.00 37,500.00 0.00" before a final net column.
@@ -234,7 +236,14 @@ def parse(rows, page):
         elif kind == "bill" and (money := MONEY_ROW.match(text)):
             # "Net payable" after a discount is what the insurer really owes. An advance
             # is the patient's own money and changes nothing.
-            if re.search(r"discount|concession", money[1], re.I) and number(money[2]):
+            # A lower net that no advance explains is a reduction under another name.
+            since = " ".join(r["text"] for r in rows[doc["total"]["row"] + 1 : index])
+            lower = 0 < number(money[2]) < doc["total"]["amount"]
+            net = re.fullmatch(TOTAL_LABEL, money[1], re.I) and lower
+            paid = re.search(r"advance|deposit|paid|receiv|receipt", since, re.I)
+            if re.search(REDUCTION, money[1], re.I) and number(money[2]) or (
+                net and not paid
+            ):
                 doc["issues"].append("Check advance or discount on the bill")
     if kind == "bill":
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
@@ -396,6 +405,9 @@ def read_bill_row(doc, text, source, in_table):
                 room = doc.setdefault("room", dict(icu=False, **source))
                 stay = dict(rate=float(rate))
                 room.update(stay, days=quantity, **source)
+        elif quantity:
+            # One digit misread in both the row and the total still adds up. This does not.
+            doc["issues"].append(CONTRADICTED)
     label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
     # Remove a serial number, even when "7" was read as "is" or "(7 |".
     label = SERIAL.sub("", label)
@@ -717,9 +729,12 @@ def combine(docs, member, prior_bills):
             normalize(i["value"]) != winner for i in items
         ):
             issues.append("Conflicting " + key)
-        if key in ("admission_date", "discharge_date", "diagnosis") and all(
-            i.get("unseen") for i in items if normalize(i["value"]) == winner
-        ):
+        if key in (
+            "admission_date",
+            "discharge_date",
+            "diagnosis",
+            "procedure",
+        ) and all(i.get("unseen") for i in items if normalize(i["value"]) == winner):
             # Only the vision model could read it, for example in handwriting.
             issues.append(f"Confirm the {key.replace('_', ' ')} on the page")
     fields = {
@@ -727,6 +742,9 @@ def combine(docs, member, prior_bills):
         for key in ("patient_name", "admission_date", "discharge_date", "diagnosis")
     }
     lines = [line for bill in bills.values() for line in bill["lines"]]
+    if any(line["amount"] % 1 for line in lines):
+        # Whichever reader or proof supplied the line. Repeats collapse below.
+        issues.append("Fractional line requires paise review")
     fields["total_billed"] = float(line_sum(dict(lines=lines))) if lines else None
 
     admission = fields["admission_date"]

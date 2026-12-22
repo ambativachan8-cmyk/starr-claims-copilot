@@ -119,3 +119,11 @@ def test_citations_are_whole_sentences(tmp_path):
     clauses = wording(str(tmp_path), "SMART")["clauses"]
     assert clauses["2.1"]["text"] == "Treatment is paid, subject to Section 4."
     assert clauses["3.1"]["text"] == "Thirty days."
+
+
+def test_excluded_care_in_other_words_reaches_an_officer_without_a_model():
+    for words in ("Abdominoplasty", "Rat poison ingestion", "Hair transplant"):
+        assert decide(summary=SUMMARY.replace("Pneumonia", words)).decision == "query"
+    for words in ("Acute food poisoning", "Viral fever, no poisoning"):
+        found = decide(summary=SUMMARY.replace("Pneumonia", words))
+        assert (found.decision, found.payable_amount) == ("partial", 15300)

@@ -40,7 +40,8 @@ PAGE_KINDS = [
 
 TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|gross amount|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net )?(?:bill|invoice) (?:amount|total)|amount payable"
 # Money already paid or given up. It is not an expense, and an officer must see it.
-DEDUCTION = r"advance|discount|concession|\bless\b|deposit"
+REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
+DEDUCTION = rf"advance|\bless\b|deposit|{REDUCTION}"
 SUBTOTAL = r"carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
@@ -74,6 +75,19 @@ ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?
 INSTITUTION = r"\b[a-z]+(?:\W+\w+)?\W+(?:centre|center|clinic|institute)\b|\b(?:trauma|accident|burns?|fracture|stone|cosmetic)\W+hospital\b"
 # Care that clause 5.2 never covers.
 EXCLUDED_CARE = r"(?<!non-)(?<!non )\bcosmetic\b|self[- ]?inflict|self[- ]?harm|suicid|outside india"
+# Words that often mean clause 5.2 without saying so. They only send a claim to an officer,
+# so they still help when the hosted model cannot be reached.
+SUGGESTS_EXCLUDED = "|".join(
+    [
+        r"liposuction|tummy tuck|abdominoplasty|hair transplant|face ?lift|\brhinoplasty",
+        r"breast augmentation|blepharoplasty|dermabrasion|tattoo|lip filler|fuller lips|\bbotox\b",
+        r"\ba?esthetic (?:rhino|surg|proc|concern)|for appearance|younger look",
+        r"(?<!food )(?<!blood )poison|pesticide|overdose|\bzeher\b|khudkushi|attempted hanging",
+        r"intentional|deliberate|slashed own|\bcut (?:him|her)self|(?:wanted|wants|intent) to (?:die|end)",
+        r"\b(?:dubai|abu dhabi|sharjah|singapore|bangkok|thailand|kathmandu|nepal)\b",
+    ]
+)
+BOTH_EYES = r"\bbilateral\b|\bb/l\b|\bboth eyes?\b|\bou\b|(?=.*\b(?:right|re|rt)\b)(?=.*\b(?:left|le|lt)\b)"
 CATARACT = r"cataract|\bmotiy?a ?bind|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
 # Words that may stand between an organ and a stone, as in "renal lower calyceal calculus".
 SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|pelvic|calyceal|staghorn|junction|pole|the) ){0,3}"

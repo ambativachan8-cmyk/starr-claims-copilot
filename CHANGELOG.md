@@ -70,6 +70,16 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Read Hindi bills whose rows add up to a total OCR can see but not name. An officer confirms the amounts.
 - Read 3-11-26 as 3 November, not 11 March, and translate Hindi treatments into English words.
 
+**Attack on the money.** Two independent reviews tried to make the desk pay a wrong amount, one with a dishonest stand-in model and one with doctored bills. None of these faults had appeared in our claim sets.
+
+- Never let the model rename a bill row OCR read, set a room rate that is not printed, or change an amount by ₹10 or more, without an officer. A swapped "Nursing" and "Pharmacy" had changed the payment.
+- Send a procedure or an age that only the model saw to an officer. An invented fracture had waived the 30-day wait.
+- Check quantity × rate on every bill row that prints both, and notice a rebate or a lower net amount after the total.
+- Ask which eye was operated when a cataract claim goes over the cap for one eye.
+- Keep the co-pay in the provisional amount when the diagnosis cannot be read.
+- Let an officer approve the amount without its §5.1 items after a query. The desk had accepted only the full bill.
+- Send words that suggest §5.2, such as "abdominoplasty" or "rat poison", to an officer without needing the model.
+
 ## M7 · Pending
 
 The Scale portal announces a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

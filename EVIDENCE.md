@@ -102,11 +102,33 @@ The same 218 made-up claims, on build `37e0343`, with Qwen3-VL-235B in Mumbai. T
 | Exam 5a | 30/30 | 30/30 | 30/30 | 30/30 | 5/5 | 5/5 |
 | **All** | **206/218** | **214/218** | **209/218** | **215/218** | **41/43** | **43/43** |
 
-- No wrong approval, wrong rejection or false fraud flag in either setting. All four remaining misses went to an officer. Two amounts in exam 1 are off by ₹1 and ₹3.
+- No wrong approval, wrong rejection or false fraud flag in either setting. All four remaining misses went to an officer. Two amounts in exam 1 are off by ₹1 and ₹3, because its author rounded only at the end. We round each line, which matches all 20 of the client's labels. Rounding at the end matches 18.
 - Extracted fields went from 1,065 to 1,078 of 1,090.
 - The gain is almost all in exam 3, the unfamiliar hospital designs. Ordinary layouts gain nothing.
 - The model is not perfectly repeatable. Exam 3 scored 39 on two earlier runs. SEA008 went to an officer this time and was approved when run again.
 - A page took a median of about 4 s and a 95th percentile of 10 to 13 s. The treatment check adds about 3 s to each claim. Both cost about ₹0.11 a claim over the 178 claims of exams 1, 2, 4 and 5a.
+
+## Can the model change the money?
+
+**When it is honest but not repeatable.** We read 30 hard claims twice and judged 60 hard treatment phrases five times each.
+
+| | 30 claims, 2 readings | 60 phrases, 5 runs |
+|---|---:|---:|
+| Payable amount changed | 0 | 0 |
+| One automatic decision became a different one | 0 | 0 |
+| Moved between automatic and officer | 1 | 5 |
+| Wrong approval in at least one run | 0 | 2 |
+
+The two wrong approvals were surgery done in Dubai, in one run of five, and the lens removal noted above, in all five. The first now goes to an officer by plain word matching. The second is still open. Two readings can miss a rare change.
+
+**When it lies.** A stand-in model gave 4,300 altered answers on 43 practice claims, 9 of which the desk decides without an officer. It swapped row names, moved ₹100 between rows, invented room rates, dates and procedures, and dropped rows.
+
+| Build | Wrong automatic outcomes | Largest error |
+|---|---:|---:|
+| `b5f9cbb` | 274 | ₹94,685 |
+| Now | 0 | ₹0 |
+
+This shows which gates are shut, not how often a real model errs. The fixes were written after seeing these attacks. Two changes under ₹10 can still pass, and so can a wrong row name when OCR could not read that name. The fixes sent no extra practice claim to an officer: the 218 claims gave the same decisions, and rules alone now get 212 amounts exact, up from 209.
 
 ## Live SOAP sandbox
 
@@ -153,7 +175,7 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 126 tests. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 153 tests. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Real handwriting is not measured. |
 
 ## How to repeat this

@@ -72,6 +72,59 @@ def test_a_total_with_a_hindi_label_needs_the_sum_and_an_officer():
     assert wrong["fields"]["total_billed"] != 29500 and wrong["issues"]
 
 
+def bill(*changes):
+    """The honest transcript with some lines changed, by position."""
+    lines = [line | dict(change) for line, change in zip(LINES, changes)]
+    return TRANSCRIPT | dict(lines=lines + LINES[len(changes) :])
+
+
+SWAPPED = bill({}, dict(label="Pharmacy"), dict(label="Nursing charges"))
+ICU_RENT = bill(dict(label="ICU rent"))
+MOVED = bill({}, dict(amount=4100), {}, dict(amount=400))
+HALF_RATE = bill(dict(quantity=8, rate="2,500.00"))
+# OCR lost the gloves row, so the second reading is allowed to replace the bill.
+BROKEN = BILL.replace("Gloves 500.00", "Gloves 50O.O0 ~\n500.00")
+
+
+@pytest.mark.parametrize("answer", [SWAPPED, ICU_RENT, MOVED, HALF_RATE])
+def test_a_bill_ocr_read_completely_keeps_its_names_and_rate(answer):
+    found = second(BILL, answer)
+    assert found["lines"] == combine(documents(BILL), None, {})["lines"]
+    assert found["rooms"][0]["rate"] == 10000 and found["issues"] == []
+
+
+@pytest.mark.parametrize("answer", [SWAPPED, ICU_RENT, MOVED])
+def test_a_balanced_bill_with_other_names_or_amounts_needs_an_officer(answer):
+    honest = second(BROKEN, TRANSCRIPT)
+    assert honest["issues"] == [] and len(honest["lines"]) == 4
+    assert second(BROKEN, answer)["issues"]
+
+
+def test_a_room_rate_that_is_not_printed_is_not_used():
+    assert second(BROKEN, HALF_RATE)["rooms"][0]["rate"] == 10000
+
+
+def test_one_digit_ocr_misread_is_corrected_without_an_officer():
+    misread = BROKEN.replace("Pharmacy 5,000", "Pharmacy 5,008")
+    found = second(misread, TRANSCRIPT)
+    assert found["issues"] == [] and found["fields"]["total_billed"] == 29500
+
+
+def test_a_model_alone_cannot_clear_a_wrong_age():
+    docs = documents(BILL, SUMMARY.replace("Age: 61", "Age: 36"))
+    for row in docs[1]["rows"]:
+        row["confidence"] = 73
+    vision.merge(docs[1], dict(kind="discharge", age="60"))
+    found = combine(docs, MEMBER, {})
+    assert found["flags"] == [] and found["issues"] == ["Confirm the age on the page"]
+
+
+def test_a_procedure_only_the_model_saw_needs_an_officer():
+    docs = documents(BILL, SUMMARY)
+    vision.merge(docs[1], dict(kind="discharge", procedure="Phaco with lens implant"))
+    assert combine(docs, MEMBER, {})["issues"] == ["Confirm the procedure on the page"]
+
+
 def test_a_date_from_a_side_panel_is_not_a_skipped_bill_row():
     beside = BILL.replace("Pharmacy 5,000.00", "Date discharged 5\n5,000.00\nPharmacy")
     beside = beside.replace("29,500", "69,500")
@@ -181,3 +234,11 @@ def test_reply_must_be_one_of_the_options():
     )
     with pytest.raises(ValueError):
         clauses.decode("pay everything", options)
+
+
+def test_words_the_model_added_do_not_prove_a_room_rate():
+    # The label is the model's own text, so the 2,500 in it was never printed.
+    label = "Room rent @ 2,500.00"
+    answer = bill(dict(label=label, quantity=8, rate="2,500.00", amount="20,000.00"))
+    found = second(BROKEN.replace("Room rent 20,000.00", "Room rent 2O,0O0.00"), answer)
+    assert all(room.get("rate") != 2500 for room in found["rooms"])

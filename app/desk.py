@@ -271,10 +271,13 @@ def action(
         billed = job.result["fields"]["total_billed"] or 0
         proposal = (job.result["decision"], job.result["payable_amount"])
         accepted = (decision, amount) == proposal
-        # An approval may leave out 5.1 items, so the proposal itself is always valid.
+        # An approval leaves out 5.1 items. Paying one as well is an officer's override.
+        excluded = sum(
+            line["amount"] for line in job.trace["lines"] if line["codes"] == ["5.1"]
+        )
         consistent = accepted or {
             "reject": not amount,
-            "approve": 0 < amount == billed,
+            "approve": 0 < amount in (billed - excluded, billed),
             "partial": 0 < amount < billed,
             "query": amount <= billed,
         }.get(decision)

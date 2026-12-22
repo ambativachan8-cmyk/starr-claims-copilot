@@ -78,9 +78,11 @@ A claim with open questions or a fraud flag gets its pages read again by a visio
 | Bill lines that add up to a total OCR also saw | Believes them |
 | Lines that miss a total both readers saw, with every amount seen twice | Flags a forged total |
 | A total that OCR did not see, or a different story from a bill OCR read completely | Keeps the first reading |
+| Another name for a row OCR read, or an amount OCR read differently by ₹10 or more | Keeps the first reading if OCR read the whole bill. Otherwise an officer confirms it |
+| A room rate that is not printed on the page | Ignores it |
 | A value only the model saw, such as handwriting | Shows it, and an officer confirms it |
 
-A forged total therefore cannot be tidied away by a helpful model. If the model is down, the first reading stands. The feature is off until a hosted model in an Indian region is configured, and it has not been scored on real model output yet.
+A forged total therefore cannot be tidied away by a helpful model. If the model is down, the first reading stands. The feature is off until a hosted model in an Indian region is configured. [Scores with and without it](EVIDENCE.md#with-and-without-the-hosted-model).
 
 ## Which clause does this treatment fall under?
 
@@ -90,7 +92,7 @@ Clause 3.2 makes five treatments wait 24 months, and clause 5.2 excludes cosmeti
 2. **Hosted model.** It writes the treatment in plain English, names the item on the clause's list or says none, and answers yes or no for accident and exclusion. It must quote the policy and the hospital record. Code drops a quote that is not really there, and runs the word list over the model's plain English as a second net.
 3. **Code compares them.** A waiting period rejects a claim only when both agree and the record does not call the treatment old or ruled out. If they differ, the claim becomes a query that shows the officer both quotes. The model cannot reject a claim alone, approve one or change an amount.
 
-A wrong model answer therefore costs an officer a look. It cannot cost the insurer or the patient money by itself. If the model cannot be reached, a claim inside the 24 months goes to an officer, and older policies carry on with the rules. [Measured results](EVIDENCE.md#which-clause-a-treatment-falls-under).
+A wrong model answer therefore costs an officer a look. It cannot cost the insurer or the patient money by itself. If the model cannot be reached, a claim inside the 24 months goes to an officer. So does any claim whose record uses words that suggest clause 5.2, such as a cosmetic operation or poisoning. [Measured results](EVIDENCE.md#which-clause-a-treatment-falls-under).
 
 ## Explain the money
 

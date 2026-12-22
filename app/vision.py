@@ -80,11 +80,16 @@ def money(value):
         return None
 
 
+def printed_rows(doc):
+    """Rows OCR read. Rows the model added are its own words, so they prove nothing."""
+    return [(i, row) for i, row in enumerate(doc["rows"]) if not row.get("model")]
+
+
 def row_with_amount(doc, amount, label=""):
     """The OCR row that prints this amount, preferring the one that also has the label."""
     rows = [
         (SequenceMatcher(None, label.casefold(), row["text"].casefold()).ratio(), index)
-        for index, row in enumerate(doc["rows"])
+        for index, row in printed_rows(doc)
         if any(
             number(found) == amount
             for found in re.findall(rf"(?<!\d){AMOUNT}", row["text"])
@@ -94,7 +99,7 @@ def row_with_amount(doc, amount, label=""):
 
 
 def row_with_date(doc, iso):
-    for index, row in enumerate(doc["rows"]):
+    for index, row in printed_rows(doc):
         for found in re.findall(DATE, row["text"], re.I):
             try:
                 if parse_date(found) == iso:
@@ -107,7 +112,7 @@ def row_with_date(doc, iso):
 def row_with_words(doc, value):
     """Every word must be on one row, allowing a misread letter in a long word."""
     wanted = re.findall(r"\w+", value.casefold())
-    for index, row in enumerate(doc["rows"]):
+    for index, row in printed_rows(doc):
         seen = re.findall(r"\w+", row["text"].casefold())
         if wanted and all(
             word in seen
@@ -147,6 +152,10 @@ def merge_facts(doc, answer):
             index = row_with_words(doc, value)
         # What OCR read clearly stands, unless the model's value is in the OCR text too.
         if index is not None or confidence(doc, field) < 80:
+            ours = doc["observations"].get(field, {}).get("value", value)
+            if index is None and field == "age" and ours != value:
+                # The model alone must not clear a warning about the wrong person.
+                doc["issues"].append("Confirm the age on the page")
             doc["observations"][field] = dict(value=value, **place(doc, index, value))
 
 
@@ -161,6 +170,25 @@ def skipped_money(doc, rows, total_row):
         if index not in rows and match and not stray:
             return True
     return False
+
+
+def renamed(label, text):
+    """OCR read a different kind of expense beside this amount."""
+    if expense(text) == "unknown":
+        return False  # The name may be smudged or stand on another row.
+    icu = [bool(re.search(ICU, words, re.I)) for words in (label, text)]
+    return expense(label) != expense(text) or icu[0] != icu[1]
+
+
+def nearly_printed(doc, label, amount):
+    """OCR read 248 where the model reads 240, beside the same kind of expense. Smudged last
+    digits are common. A bigger difference could be a line bent to fit a forged total."""
+    return any(
+        abs(number(found) - amount) < 10
+        for _, row in printed_rows(doc)
+        if expense(row["text"]) == expense(label)
+        for found in re.findall(rf"(?<!\d){AMOUNT}", row["text"])
+    )
 
 
 def merge_bill(doc, answer):
@@ -180,7 +208,7 @@ def merge_bill(doc, answer):
         lines.append((label, amount, index, entry))
     total = money(answer.get("total"))
     total_row = None
-    for index, row in enumerate(doc["rows"]):
+    for index, row in printed_rows(doc):
         printed = re.findall(rf"(?<!\d){AMOUNT}", row["text"])
         if re.search(TOTAL, row["text"], re.I) and total in map(number, printed):
             total_row = index
@@ -190,7 +218,13 @@ def merge_bill(doc, answer):
     same = sorted(map(float, (a for _, a, *_ in lines))) == sorted(amounts(doc)[:-1])
     clean = doc["lines"] and not doc["issues"] and recognised(doc) == len(doc["lines"])
     balanced = total is not None and abs(summed - total) < 1
-    if clean and not same:
+    # The sum proves the amounts, never the names. "Nursing" beside the pharmacy amount
+    # changes what is payable.
+    swapped = any(
+        index is not None and renamed(label, doc["rows"][index]["text"])
+        for label, _, index, _ in lines
+    )
+    if clean and (swapped or not same):
         return  # OCR read a complete bill. A different story needs an officer.
     # A Hindi total has no label OCR knows. The sum must match, and a person confirms it.
     unlabelled = total_row is None and balanced and row_with_amount(doc, total) is not None
@@ -205,11 +239,24 @@ def merge_bill(doc, answer):
         rows = [index for _, _, index, _ in lines if index is not None]
         if not balanced and (unseen or skipped_money(doc, rows, total_row)):
             return
+    confirm |= swapped or any(
+        index is None and not nearly_printed(doc, label, amount)
+        for label, amount, index, _ in lines
+    )
+    pairs = [(money(e.get("rate")), money(e.get("quantity")), a) for _, a, _, e in lines]
+    confirm |= any(rate and quantity and rate * quantity != a for rate, quantity, a in pairs)
     doc["lines"] = []
     for label, amount, index, entry in lines:
         line = dict(label=label, amount=float(amount), **place(doc, index, label))
         rate, quantity = money(entry.get("rate")), money(entry.get("quantity"))
-        if expense(label) == "room" and rate and quantity and rate * quantity == amount:
+        # Half the rate for twice the days is the same rent and would hide the room cap.
+        printed = rate and row_with_amount(doc, rate) is not None
+        if (
+            expense(label) == "room"
+            and printed
+            and quantity
+            and rate * quantity == amount
+        ):
             line["rate"] = float(rate)
             doc["room"] = dict(
                 icu=bool(re.search(ICU, label, re.I)),

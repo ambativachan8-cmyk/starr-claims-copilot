@@ -13,11 +13,14 @@ from dateutil.relativedelta import relativedelta
 from app.schemas import ClaimResult
 from app.vocabulary import (
     ACCIDENT,
+    BOTH_EYES,
     CATARACT,
     EXCLUDED_CARE,
+    HEDGED,
     ICU,
     PAST,
     SPECIFIC_WAIT,
+    SUGGESTS_EXCLUDED,
     expense,
     treats_listed,
 )
@@ -96,10 +99,12 @@ def outdated_limits(policy):
 
 def eligibility(fields, clinical, member, narrative=""):
     """Return the clause that denies the whole claim, if any, and age at admission."""
-    if not member or not fields["admission_date"] or not fields["diagnosis"]:
+    if not member or not fields["admission_date"]:
         return None, None
     at = date.fromisoformat(fields["admission_date"])
     age = relativedelta(at, date.fromisoformat(member["DateOfBirth"])).years
+    if not fields["diagnosis"]:
+        return None, age  # the co-pay still applies
     start = date.fromisoformat(member["FirstPolicyStartDate"])
     given = re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", clinical, flags=re.I)
     if re.search(EXCLUDED_CARE, given, re.I):
@@ -255,6 +260,10 @@ def adjudicate(bundle, member, policy, reading=None):
     told = re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", narrative, flags=re.I)
     if denied != "5.2" and re.search(EXCLUDED_CARE, told, re.I):
         issues.append("Check the 5.2 exclusion mentioned in the discharge summary")
+    elif not denied:
+        story = re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", clinical, flags=re.I)
+        if hint := re.search(SUGGESTS_EXCLUDED, f"{story} · {told}", re.I):
+            issues.append(f"Check the 5.2 exclusion, the record says “{hint[0]}”")
     plan = member["Plan"] if member else None
     insured = int(member["SumInsured"]) if member else 0
     if not policy or policy["plan"] != plan or plan not in PLANS:
@@ -319,14 +328,23 @@ def adjudicate(bundle, member, policy, reading=None):
                 line["codes"].append(code)
 
     if re.search(CATARACT, bundle["clinical"], re.I):
-        eyes = 2 if re.search(r"\bbilateral\b", bundle["clinical"], re.I) else 1
+        eyes = 2 if re.search(BOTH_EYES, clinical, re.I) else 1
+        given = re.sub(HEDGED, " ", clinical, flags=re.I)
+        if remaining > cataract and (
+            eyes == 2 or not re.search(CATARACT, given, re.I)
+        ):
+            issues.append("Check clause 4.3: which eyes were operated in this stay")
         if remaining > cataract * eyes:
             apply("4.3", f"Cataract cap × {eyes} eye(s)", F(cataract * eyes))
     if remaining > insured:
         apply("1.3", "Sum insured, before prior utilisation", F(insured))
-    if remaining and percent and age is not None and age >= min_age:
+    # SENIOR pays its share at any age, so an unreadable admission date changes nothing.
+    due = percent and (not min_age or age is not None and age >= min_age)
+    if remaining and due:
         apply(
-            "6.1", f"Co-pay {percent}% at age {age}", remaining * F(100 - percent, 100)
+            "6.1",
+            f"Co-pay {percent}% at age {age or 'unknown'}",
+            remaining * F(100 - percent, 100),
         )
     # Allocate final caps pro rata. Differences of rounded running totals sum exactly.
     factor = remaining / subtotal if subtotal else F(0)

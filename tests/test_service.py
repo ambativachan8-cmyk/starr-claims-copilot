@@ -176,11 +176,13 @@ def test_recover_and_bound_retries(monkeypatch):
         assert not job.file_urls
 
 
-def test_officer_can_accept_an_approval_without_incidentals():
+@pytest.mark.parametrize("proposal, mode", [("approve", "Accepted"), ("query", "Overrode")])
+def test_officer_can_approve_without_incidentals(proposal, mode):
+    """The same amount is right whether the desk proposed it or first asked a question."""
     create_tables()
     key = new_job_id()
     result = dict(
-        decision="approve",
+        decision=proposal,
         payable_amount=9900,
         fields=dict.fromkeys(
             ("patient_name", "admission_date", "discharge_date", "diagnosis")
@@ -199,7 +201,12 @@ def test_officer_can_accept_an_approval_without_incidentals():
                 channel="desk",
                 status="ready",
                 result=result,
-                trace=None,
+                trace=dict(
+                    lines=[
+                        dict(amount=9900.0, codes=["2.1"]),
+                        dict(amount=100.0, codes=["5.1"]),
+                    ]
+                ),
             )
         )
     client = TestClient(app, base_url="http://127.0.0.1", follow_redirects=False)
@@ -208,7 +215,7 @@ def test_officer_can_accept_an_approval_without_incidentals():
     assert client.post(path, data=form | {"amount": 9800}).status_code == 422
     assert client.post(path, data=form | {"amount": 9900}).status_code == 303
     with SessionFactory() as session:
-        assert session.get(EvalJob, key).action["mode"] == "Accepted"
+        assert session.get(EvalJob, key).action["mode"] == mode
 
 
 NO_RATE = BILL.replace("Room: Single @ Rs 10,000/day x 2\n", "")
