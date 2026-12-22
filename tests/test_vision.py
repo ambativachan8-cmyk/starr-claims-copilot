@@ -63,6 +63,15 @@ def test_forgery_is_named_on_a_bill_ocr_could_not_follow():
     assert skipped["flags"] == [] and skipped["issues"]
 
 
+def test_a_total_with_a_hindi_label_needs_the_sum_and_an_officer():
+    hindi = BILL.replace("TOTAL", "wom Ut").replace("Pharmacy 5,000.00", "gare")
+    found = second(hindi, TRANSCRIPT)
+    assert found["fields"]["total_billed"] == 29500 and found["issues"]
+    # Lines that miss the printed total are not believed.
+    wrong = second(hindi, TRANSCRIPT | dict(lines=LINES[1:]))
+    assert wrong["fields"]["total_billed"] != 29500 and wrong["issues"]
+
+
 def test_a_date_from_a_side_panel_is_not_a_skipped_bill_row():
     beside = BILL.replace("Pharmacy 5,000.00", "Date discharged 5\n5,000.00\nPharmacy")
     beside = beside.replace("29,500", "69,500")

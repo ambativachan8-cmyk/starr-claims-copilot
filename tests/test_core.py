@@ -173,7 +173,7 @@ def admission(monkeypatch, summary, start="2025-06-01", ask=None, **answer):
 
 
 def test_the_model_catches_a_listed_treatment_our_words_miss(monkeypatch):
-    summary = SUMMARY.replace("Pneumonia", "Uterine bleeding, NDVH done")
+    summary = SUMMARY.replace("Pneumonia", "Uterine bleeding, VH done")
     result, _ = admission(monkeypatch, summary)
     assert result["decision"] == "partial"
     paid = result["payable_amount"]
@@ -251,6 +251,8 @@ def test_listed_treatments_by_common_name():
     for words in (
         "TKR right",
         "Phaco with IOL",
+        "Motiyabind right eye",
+        "NDVH",
         "TAH with BSO",
         "Left PCNL",
         "Renal lower calyceal calculus",

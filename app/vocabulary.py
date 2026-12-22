@@ -74,7 +74,7 @@ ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?
 INSTITUTION = r"\b[a-z]+(?:\W+\w+)?\W+(?:centre|center|clinic|institute)\b|\b(?:trauma|accident|burns?|fracture|stone|cosmetic)\W+hospital\b"
 # Care that clause 5.2 never covers.
 EXCLUDED_CARE = r"(?<!non-)(?<!non )\bcosmetic\b|self[- ]?inflict|self[- ]?harm|suicid|outside india"
-CATARACT = r"cataract|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
+CATARACT = r"cataract|\bmotiy?a ?bind|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
 # Words that may stand between an organ and a stone, as in "renal lower calyceal calculus".
 SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|pelvic|calyceal|staghorn|junction|pole|the) ){0,3}"
 # The five treatments of clause 3.2, with the names and short forms hospitals use for them.
@@ -83,7 +83,7 @@ SPECIFIC_WAIT = "|".join(
         CATARACT,
         r"inguinal hernia|inguinal hernio",
         r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
-        r"hysterectomy|\btah\b|\btlh\b|\blavh\b|removal of (?:the )?(?:uterus|womb)",
+        r"hysterectomy|\bndvh\b|\btah\b|\btlh\b|\blavh\b|removal of (?:the )?(?:uterus|womb)",
         rf"\b(?:kidney|renal|ureter\w*) {SIDE}(?:stone|calcul)",
         rf"\b(?:stones?|calcul(?:us|i)) (?:(?:in|of|at) )?{SIDE}(?:kidney|ureter)",
         r"nephrolith|urolith|\bpcnl\b|\brirs\b|\bursl\b",
@@ -91,7 +91,7 @@ SPECIFIC_WAIT = "|".join(
 )
 # "Dengue, old TKR" and "renal stone ruled out" name a treatment that was not given now.
 HEDGED = (
-    rf"\b(?:post|s/p|old|past|previous|prior|h/o|history of|no|not|advised)\W+(?:\w+\W+){{0,2}}?(?:{SPECIFIC_WAIT})"
+    rf"\b(?:post|s/p|old|past|previous|prior|h/o|history of|no|not|advised)[ /-]+(?:\w+[ /-]+){{0,2}}?(?:{SPECIFIC_WAIT})"
     rf"|(?:{SPECIFIC_WAIT})[^.·]{{0,25}}\bruled out\b"
 )
 

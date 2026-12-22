@@ -60,6 +60,14 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Open the review page for a bill that charges both a ward and an ICU. It had crashed for the officer although the API answered.
 - Search the policy, ledger and fraud checks when no model can answer an officer's question. "What is the room limit?" had returned an unrelated bill row.
 - Tell a piece of a date apart from a skipped bill row, so a forged total beside a side panel is named.
+- Check every treatment against the waiting-period and exclusion clauses with a hosted model. Our word list had caught 14 of 81 treatments written in other words, such as "TKR" for knee replacement. With the model the desk catches 78.
+- Reject for a waiting period only when the rules and the model agree. An independent review showed the first version rejecting valid claims, such as gall stones with kidney failure.
+- Send a claim inside the 24-month wait to an officer when the hosted model cannot be reached. The outage had been a small note on the page.
+- Treat one odd model reply as "unsure". It had switched the reader off for the whole claim.
+- Borrow an AWS role for an hour at a time on a Google Cloud server, so no cloud key is stored.
+- Refuse links whose IPv6 address hides a private IPv4 address.
+- Read Hindi bills whose rows add up to a total OCR can see but not name. An officer confirms the amounts.
+- Read 3-11-26 as 3 November, not 11 March, and translate Hindi treatments into English words.
 
 ## M7 · Pending
 

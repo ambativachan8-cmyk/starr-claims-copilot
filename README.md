@@ -50,10 +50,13 @@ Any server that speaks the OpenAI chat format can replace the local model. Use o
 |---|---|
 | READER_URL | Address before `/v1/chat/completions` |
 | READER_MODEL, READER_KEY | Model name and key. Leave both empty for the local model |
+| READER_ROLE | On a Google Cloud server, an AWS role to borrow instead of a key. See [hosting](docs/HOSTING.md) |
 | VISION_ENABLED | true only for a model that can see. It gives doubtful pages a [second reading](ARCHITECTURE.md#the-second-reading) and is off by default |
 | READER_INPUT_INR, READER_OUTPUT_INR | ₹ per million tokens, so each claim shows what it cost |
 
-A hosted model also lets officers ask a claim free-form questions. An answer appears only when it names its evidence and every number in it is printed there.
+A hosted model also checks which [waiting-period or exclusion clause](ARCHITECTURE.md#which-clause-does-this-treatment-fall-under) a treatment falls under. If it cannot be reached, a claim inside the 24-month wait goes to an officer.
+
+It also lets officers ask a claim free-form questions. An answer appears only when it names its evidence and every number in it is printed there.
 
 ## Exercise the contract
 
@@ -101,13 +104,13 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 |---|---|---|
 | M1 | Discovery questions, five-officer pilot, deployment and rollback design | Confirm assumptions with client |
 | M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Real handwriting, sustained load |
-| M3 | Three plans, a reason and clause on every line, every policy limit read by the model with checked quotes | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
+| M3 | Three plans, a reason and clause on every line, every policy limit read by the model with checked quotes, treatments checked against the waiting-period and exclusion clauses | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
 | M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
 | M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
-| Bonus | Claim-scoped questions, Compose files with HTTPS | A passing Compose run, Hindi handwriting |
+| Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI | Hindi handwriting |
 
 ## AI usage log
 
@@ -118,5 +121,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 21 Dec | Local Qwen selects a supported clause treatment. Tesseract reads documents. | Constrained choices, independent rule check and quotation from policy text. A pharmacy misclassification was discarded during testing. |
 | 22 Dec | Claude Code audited the build, found the defects listed in the changelog, rewrote the parser and clause reader, and added tests. A second Claude agent wrote three claim sets, and a third agent a sealed fourth, without seeing this code. | Recorded each first score before fixing anything. Compared old and new code on those sets and on the supplied pack. Rejected a cloud vision model because the OCR text was already right. Checked rounding against the labels when the two sources disagreed. |
 | 22 Dec | Claude Code added the second reading, the hosted reader and the evidence-checked chat. | Tested with stand-in replies, including a model that hides forged totals. Not yet run against a real hosted model. |
+| 22 Dec | Claude Code ran Qwen3-VL on Bedrock Mumbai, then added the treatment check. Separate Claude agents wrote the keyless AWS link and attacked the treatment check. | Scored the same claims with and without the model. The attack proved six faults, each fixed with a test. The keyless link has not met a real server yet. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.
