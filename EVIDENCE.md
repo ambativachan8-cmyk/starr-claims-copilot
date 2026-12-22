@@ -65,6 +65,15 @@ Measured on 23 Dec IST on the 4-core server in Mumbai, with the hosted model and
 
 The miss was serious. Two photos of one bill were counted as two bills, and the claim was approved for ₹181,600 instead of ₹90,800. The server's page reader saw an extra stroke in one bill number, and the laptop's did not. No local test could have shown it. [The change log](CHANGELOG.md) describes the fix.
 
+**Fifty practice claims on the server**, to look for more differences between its page reader and the laptop's. They are from sealed set 5a and every second claim of the third unseen set, both used in development, so this is not a blind result either.
+
+| Reading | Payable exact | Decisions | Compared with the laptop |
+|---|---:|---:|---|
+| Rules only | 48/50 | 45/50 | Not compared |
+| With the hosted model | 50/50 | 47/50 | Same answer on every miss |
+
+Two of the three decision misses are repeated bills, which this script could not catch because it did not load earlier claims. The third went to an officer over an unreadable row instead of being rejected. Nothing was wrongly paid or rejected. The model cost ₹0.29 a claim on these harder pages, and three claims ran at once.
+
 A hard kill in the middle of a claim recovered with the right amount in 21 to 23 s, including the restart.
 
 ## Damaged photos
