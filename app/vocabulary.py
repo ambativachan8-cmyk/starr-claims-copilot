@@ -6,7 +6,7 @@ from difflib import get_close_matches
 # Longest spelling first inside each label so "patient name" wins over "patient".
 LABELS = {
     "patient_name": r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member)(?:'s)? name|patient|insured|member|name",
-    "age": r"aged?(?:\s*/\s*(?:sex|gender))?",
+    "age": r"aged?(?:\s*(?:/|&|and)\s*(?:sex|gender))?",
     "admission_date": r"(?:date|dt\.?) of (?:admission|admn?\b\.?)|admission date|date admitted|admission|admitted(?: on)?|d\.?o\.?a\b\.?",
     "discharge_date": r"(?:date|dt\.?) of (?:discharge|disch?\b\.?)|discharge date|date discharged|discharged(?: on)?|discharge|d\.?o\.?d\b\.?",
     "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?",
@@ -19,7 +19,7 @@ LABELS = {
     "insured_sum": r"sum insured",
 }
 # Labels we do not extract, but which end the previous value in a two-column header.
-OTHER_LABELS = r"(?:sample|bill|invoice|report|collect\w*)\s*(?:date|dt)|(?:reg|mr|ins)\w*\.?\s*(?:no|co)\b\.?|collected|date|sex|gender|room(?: (?:type|category|tariff))?|ward|uhid[^:]*|ipd? no\.?|consultant|doctor|mobile|address"
+OTHER_LABELS = r"(?:sample|bill|invoice|report|collect\w*)\s*(?:date|dt)|(?:reg|mr|ins)\w*\.?\s*(?:no|co)\b\.?|collected|date|sex|gender|room(?: (?:type|category|tariff))?|ward|uhid[^:]*|ipd? (?:no\.?|number)|hospital (?:no\.?|number)|icd(?:\W?1[01])?(?: code)?|department|consultant|doctor|mobile|address"
 # These phrases are unmistakable, so an ID card may print them without a colon.
 NO_COLON_NEEDED = r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member) name|date of (?:admission|discharge|birth)|(?:policy|bill|invoice) (?:number|no\b\.?)|sum insured|(?:final |provisional )?diagnosis(?: (?:at|on) discharge)?|(?:procedure|surgery|operation)\s*/\s*(?:line of )?treatment"
 

@@ -93,6 +93,10 @@ ROOM_RATES = [
 DATE_AND_CODE = re.compile(rf"^(?:{DATE})\s+(?:[a-z0]{{1,4}}\d{{2,5}}\s+)?", re.I)
 
 
+# "(H25.9)", "[H25.9]" or "(ICD-10: H25.9)" after a diagnosis. "(right eye)" stays.
+ICD_CODE = re.compile(r"\s*[(\[]\s*(?:icd[^)\]]*|[^)\]\s]*\d[^)\]\s]*)[)\]]?$", re.I)
+
+
 def normalize(value):
     return re.sub(r"[\W_]+", "", str(value)).casefold()
 
@@ -143,6 +147,21 @@ def labelled_values(text):
             yield field, text[end:stop].strip(" |.:;,_-—~©=")
 
 
+def side_values(row):
+    """Columns need no punctuation. A cell that is exactly a label names what follows it,
+    up to the next label. A long name can be split over two cells."""
+    field, words = None, []
+    for _, text, _ in [*row.get("cells", []), (0, "address", 0)]:
+        label = re.sub(r"\s*\([a-z. ]+\)$", "", text.strip(" |_:"), flags=re.I)
+        match = ANY_LABEL.fullmatch(label)
+        if not match and not re.search(r"\w\s*:", text):
+            words.append(text.strip(" |_:"))
+            continue
+        if field and words:
+            yield field, " ".join(words)
+        field, words = match and match.lastgroup, []
+
+
 def boxed_values(rows, index):
     """A boxed form prints each label above its value. Match the two by left edge.
     A side panel shares its rows with the table beside it, so look a few rows down."""
@@ -160,6 +179,7 @@ def boxed_values(rows, index):
                 if abs(start - left) <= 2 * row["h"]
             ]
             if column:
+                column[0] = ICD_CODE.sub("", column[0])
                 if ":" not in column[0] and not ANY_LABEL.fullmatch(column[0]):
                     yield match.lastgroup, column[0], lower
                 break
@@ -169,7 +189,7 @@ def read_value(field, raw):
     """Return a clean value, None when it is not usable, or raise on an impossible date."""
     if field == "diagnosis":
         # Drop a trailing ICD code such as (H25.9) or [H25.9]. Keep words such as (right eye).
-        words = re.sub(r"\s*[(\[][^)\]\s]*\d[^)\]\s]*[)\]]?$", "", raw).strip()
+        words = ICD_CODE.sub("", raw).strip(" (")
         return words if re.search(r"[a-z]{3}", words, re.I) else None
     if field not in VALUES:
         return raw or None
@@ -196,7 +216,7 @@ def parse(rows, page):
         found = list(labelled_values(text))
         if match := NAME_AND_AGE.match(text):
             found += [("patient_name", match[1]), ("age", match[2])]
-        found += boxed_values(rows, index)
+        found += [*side_values(row), *boxed_values(rows, index)]
         for field, raw, *line in found:
             try:
                 value = read_value(field, raw)

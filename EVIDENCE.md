@@ -13,8 +13,11 @@
 | **4, new agent, sealed until the code was frozen** | `388db51` | **43/60** | **45/60** | **1** | **0** | **16** | **8** | **2** |
 | of which organizer-style claims | | 35/36 | | 1 | 0 | 0 | 0 | 0 |
 | of which four new hospital designs | | 8/24 | | 0 | 0 | 16 | 8 | 2 |
+| **5a, another new agent, sealed until the code was frozen** | `a4e9b1b` | **24/30** | **29/30** | **0** | **0** | **6** | **2** | **0** |
+| of which organizer-style claims | | 18/18 | | 0 | 0 | 0 | 0 | 0 |
+| of which new hospital designs | | 6/12 | | 0 | 0 | 6 | 2 | 0 |
 
-This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen build decided 35 of 36 correctly. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
+This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen builds decided 53 of 54 correctly. On unfamiliar designs half still go to an officer. Exam 5b, the other 30 claims, stays unopened until the build is final. Its files had SHA-256 `92cd8573…c08fe0` when sealed on 22 Dec. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
 
 ### The same claims after fixes
 
@@ -25,6 +28,7 @@ This is the only table that estimates claims we have never seen. The hidden clai
 | Exam 2 | 37/40 | 38/40 | 0 | 0 | 2 | 0 | 0 |
 | Exam 3 | 32/40 | 36/40 | 0 | 0 | 8 | 0 | 2 |
 | Exam 4 | 58/60 | 59/60 | 0 | 0 | 2 | 0 | 0 |
+| Exam 5a | 30/30 | 30/30 | 0 | 0 | 0 | 0 | 0 |
 
 These are regression results. The claims guided the fixes, so they say nothing about new ones. BLD011 in exam 2 contains a corrupt file, which the scoring script skips and the real pipeline sends to query.
 
@@ -109,7 +113,7 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, event log and 68 tests. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, event log and 72 tests. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser. Compose configuration validated. | Containers never run. Hindi handwriting not built. |
 
 ## How to repeat this

@@ -3,7 +3,7 @@ code, showed we had missed."""
 
 import pytest
 
-from app.extract import combine, mismatch, same_person
+from app.extract import combine, mismatch, parse, same_person
 from app.vocabulary import expense
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
 
@@ -127,3 +127,45 @@ def test_hospital_name_is_not_medical_evidence():
     # The same trap for care that is never covered.
     skin = SUMMARY.replace("DISCHARGE SUMMARY", "LOTUS COSMETIC CLINIC\nDISCHARGE CARD")
     assert decide(summary=skin).decision == "partial"
+
+
+def test_columns_without_punctuation():
+    """Each cell is (left edge, text, right edge), the way the page reader splits a row."""
+    table = [
+        ["DISCHARGE SUMMARY"],
+        ["Patient", "Mr. Debashis", "Mukhopadhyay", "Hospital no.", "IP29"],
+        ["Age and sex", "63 years, Male", "Department", "General Medicine"],
+        ["Date of Admission (DOA)", "27.10.2026"],
+        ["Principal Diagnosis", "Osteoarthritis of right knee"],
+        ["ICD-10", "M17.1"],
+        ["Surgery / Procedure", "Total knee replacement"],
+        ["Clinical Summary"],
+    ]
+    rows = [
+        dict(
+            text=" ".join(row),
+            cells=[(200 * i, text, 200 * i + 90) for i, text in enumerate(row)],
+            y=20 * n,
+            h=10,
+            confidence=96,
+        )
+        for n, row in enumerate(table)
+    ]
+    seen = {k: v["value"] for k, v in parse(rows, 0)["observations"].items()}
+    assert same_person(seen["patient_name"], "Debashis Mukhopadhyay")
+    assert (seen["age"], seen["admission_date"]) == ("63", "2026-10-27")
+    assert seen["diagnosis"] == "Osteoarthritis of right knee"
+    assert seen["procedure"] == "Total knee replacement"
+
+
+@pytest.mark.parametrize(
+    "printed, read",
+    [
+        ("Dengue fever (ICD-10: A90)", "Dengue fever"),
+        ("Cataract [H25.9]", "Cataract"),
+        ("Cataract (right eye)", "Cataract (right eye)"),
+    ],
+)
+def test_diagnosis_code_is_not_part_of_the_diagnosis(printed, read):
+    result = decide(summary=SUMMARY.replace("Pneumonia", printed))
+    assert result.fields.diagnosis == read

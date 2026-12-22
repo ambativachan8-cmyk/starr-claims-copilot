@@ -40,6 +40,7 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Accept several room stays when each is within its limit.
 - Find a bill table by its arithmetic. A column that adds up to the printed total is the bill.
 - Keep a claim alive when one page breaks or a link is dead, and stop a claim that keeps crashing the service.
+- Read a label and the cell beside it when a hospital prints no colons. "Patient · Mr. Thomas Chacko" above "Age and sex" had been read as a patient called "Age and sex", which raised a false fraud flag. Found by a fifth exam.
 - Remove the model's opinion on the diagnosis. It was wrong on 19 of 40.
 - Give the model a job it does well. It reads all 19 limits in the three policies and quotes each one, and code checks the quote. Before this it never ran on the client's claims.
 - Send a claim to an officer when a rule's number is no longer printed in the policy, with the model on or off.
