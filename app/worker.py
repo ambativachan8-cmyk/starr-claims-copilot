@@ -1,6 +1,8 @@
 """One process and one durable queue. Restart reclaims incomplete jobs."""
 
+import faulthandler
 import logging
+import sys
 import threading
 from decimal import Decimal
 from time import perf_counter, sleep
@@ -22,6 +24,9 @@ logger = logging.getLogger("worker")
 # Once links that give nothing have cost a claim this long, the rest are left to an officer.
 DEAD_LINK_SECONDS = 120
 
+# A claim that shows no progress for this long never will. No page or download takes so long.
+STUCK_SECONDS = 600
+
 # Our own error texts, in words an officer can act on. Any other text may hold a link.
 REASONS = {
     "No readable page": "No readable page",
@@ -35,6 +40,12 @@ def reason(error):
     if isinstance(error, ValueError):
         return REASONS.get(str(error), "The documents could not be processed")
     return type(error).__name__
+
+
+def restart_if_stuck():
+    """There is one worker, so a claim that hangs would block every later one. Unless this is
+    called again in time, the process ends, Docker starts it again and recover() decides."""
+    faulthandler.dump_traceback_later(STUCK_SECONDS, exit=True, file=sys.__stderr__)
 
 
 def recover():
@@ -80,6 +91,7 @@ def process_job(job):
     core_unavailable = False
 
     def progress(label):
+        restart_if_stuck()
         with SessionFactory.begin() as session:
             session.get(EvalJob, job.id).progress = label
 
@@ -180,6 +192,7 @@ def run_one_job():
     if not job:
         return False
     sleep(config.RETRY_WAIT_SECONDS * (job.attempts - 1))
+    restart_if_stuck()
     try:
         process_job(job)
     except Exception as error:
@@ -194,6 +207,8 @@ def run_one_job():
             if not retry:
                 current.file_urls = []
             log(session, current, current.progress + " · " + current.error_message)
+    finally:
+        faulthandler.cancel_dump_traceback_later()
     return True
 
 
@@ -232,14 +247,21 @@ def reconcile_one():
 
 
 def worker_loop(stop_event):
+    interrupted = False
     while not stop_event.is_set():
         try:
+            if interrupted:
+                # The disk may have been full when a claim's outcome was to be saved. This
+                # is the only worker, so a claim still marked as processing is nobody's.
+                recover()
+                interrupted = False
             processed = run_one_job()
             synced = reconcile_one()
             if not (processed or synced):
                 stop_event.wait(config.WORKER_POLL_SECONDS)
         except Exception as error:
             logger.error("Worker recovered from %s", type(error).__name__)
+            interrupted = True
             stop_event.wait(1)
 
 

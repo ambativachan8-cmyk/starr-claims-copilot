@@ -1,9 +1,11 @@
 """Each test pins a defect that an outside review reproduced on 23 Dec."""
 
 import io
+import subprocess
+import sys
 from contextlib import suppress
 from socketserver import StreamRequestHandler, ThreadingTCPServer
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 
 import httpx
@@ -11,8 +13,13 @@ import numpy as np
 import pymupdf
 import pytest
 from PIL import Image
+from sqlalchemy.exc import OperationalError
 
-from app import config, files, pages
+from app import clauses, config, files, pages, vision, worker
+from app.core import Core, CoreFault
+from app.database import SessionFactory, create_tables
+from app.jobs import enqueue
+from app.models import EvalJob
 
 
 def saved(image, kind, **options):
@@ -105,3 +112,96 @@ def test_a_redirect_to_nowhere_is_a_refused_file_not_a_crash(host):
     answer.update(first=b"HTTP/1.1 304 Not Modified\r\n\r\n")
     with pytest.raises(httpx.HTTPStatusError):
         files.fetch(address + "/bill.pdf")
+
+
+def test_a_claim_that_hangs_ends_the_process_so_docker_can_restart_it():
+    program = """
+import time
+from app import worker
+from app.database import create_tables
+from app.jobs import enqueue
+create_tables()
+enqueue("HANGS", "P", True, ["https://example.org/a"])
+worker.STUCK_SECONDS = 1
+worker.process_job = lambda job: time.sleep(30)
+worker.run_one_job()
+"""
+    ended = subprocess.run([sys.executable, "-c", program], timeout=20, capture_output=True)
+    assert ended.returncode == 1 and b"Timeout" in ended.stderr
+    create_tables()
+    with SessionFactory.begin() as session:
+        (job,) = session.query(EvalJob).filter_by(claim_id="HANGS")
+        assert job.status == "processing"
+    worker.recover()
+    with SessionFactory.begin() as session:
+        (job,) = session.query(EvalJob).filter_by(claim_id="HANGS")
+        assert job.status == "queued"
+        session.delete(job)
+
+
+def test_a_claim_is_not_lost_when_its_outcome_could_not_be_saved(monkeypatch):
+    create_tables()
+    key = enqueue("DISK-FULL", "P", True, ["https://example.org/a"])
+    real, broken = worker.reason, [True]
+
+    def full(error):
+        if broken:
+            broken.clear()
+            raise OperationalError("UPDATE", {}, Exception("disk is full"))
+        return real(error)
+
+    def unreadable(job):
+        raise ValueError("No readable page")
+
+    monkeypatch.setattr(worker, "reason", full)
+    monkeypatch.setattr(worker, "process_job", unreadable)
+    stop = Event()
+    loop = Thread(target=worker.worker_loop, args=(stop,), daemon=True)
+    loop.start()
+    for _ in range(100):
+        sleep(0.05)
+        with SessionFactory() as session:
+            status = session.get(EvalJob, key).status
+        if status == "failed":
+            break
+    stop.set()
+    loop.join()
+    assert status == "failed"
+
+
+@pytest.fixture
+def maintenance(monkeypatch):
+    """A core that logs in, then answers every call with a web page."""
+    for name in ("SOAP_USER", "SOAP_PASSWORD"):
+        monkeypatch.setenv(name, "test")
+    replies = dict(Login="<SessionToken>1</SessionToken>")
+
+    def soap(request):
+        page = "<html><body>Back soon</body></html>"
+        return httpx.Response(200, text=replies.get(request.headers["SOAPAction"], page))
+
+    return Core(httpx.Client(transport=httpx.MockTransport(soap))), replies
+
+
+def test_a_maintenance_page_is_a_fault_not_an_answer(maintenance):
+    core, replies = maintenance
+    action = dict(decision="approve", amount=5, request_id="one")
+    with pytest.raises(CoreFault, match="SOAP_FAULT"):
+        core.push("C", action)
+    # Not POLICY_MISMATCH, which would be kept as the core's final answer.
+    with pytest.raises(CoreFault, match="SOAP_FAULT"):
+        core.policy("P")
+    core.token = None
+    for page in ("<html/>", "<!DOCTYPE a [<!ENTITY b 'c'>]><a>&b;</a>"):
+        replies["Login"] = page
+        with pytest.raises(CoreFault, match="SOAP_FAULT"):
+            core.policy("P")
+
+
+def test_a_model_reply_of_any_shape_never_stops_the_claim(monkeypatch):
+    doc = dict(kind="bill", page=0, rows=[], observations={}, lines=[], issues=[])
+    parts = [dict(message=dict(content=[dict(type="text", text="{}")]))]
+    for reply in ([], dict(usage=[1], choices=[]), dict(choices=parts)):
+        answer = httpx.Response(200, json=reply, request=httpx.Request("POST", "http://m"))
+        monkeypatch.setattr(clauses, "send", lambda *args: answer)
+        assert vision.read_again([doc], [b"page"]) == 0

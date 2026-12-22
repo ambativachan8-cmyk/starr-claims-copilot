@@ -295,7 +295,16 @@ def read_again(docs, images):
     def attempt(doc):
         try:
             return look(images[doc["page"]])
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
+        except (
+            httpx.HTTPError,
+            ValueError,
+            KeyError,
+            TypeError,
+            IndexError,
+            AttributeError,
+            OSError,
+        ):
+            # Also a reply of the wrong shape, or a full disk under the spending record.
             return None
 
     with ThreadPoolExecutor(4) as pool:
