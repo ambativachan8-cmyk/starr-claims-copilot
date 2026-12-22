@@ -14,21 +14,26 @@ ENGINE = hashlib.sha256(
 ).hexdigest()[:12]
 
 
+def policy_version():
+    """Changes with any policy PDF, so a claim sent again is judged by the new wording."""
+    pdfs = sorted(Path(config.POLICIES).glob("*.pdf"))
+    return hashlib.sha256(b"".join(pdf.read_bytes() for pdf in pdfs)).hexdigest()[:12]
+
+
 def log(session, job, message, actor="system"):
     session.add(Event(job=job.id, message=message, actor=actor))
 
 
 def enqueue(claim_id, policy_number, network, files, channel="eval"):
-    """Same request and same engine reuse one job. New code, a failure or an answer given
-    while the core was unavailable runs again."""
+    """The same request reuses one job. New code, a new policy wording, a failure or an
+    answer given while the core was unavailable runs again."""
     upload = channel != "eval"
     references = (
         [hashlib.sha256(data).hexdigest() for data in files] if upload else files
     )
+    request = [channel, claim_id, policy_number, network, references]
     fingerprint = hashlib.sha256(
-        json.dumps(
-            [ENGINE, channel, claim_id, policy_number, network, references]
-        ).encode()
+        json.dumps([ENGINE, policy_version(), *request]).encode()
     ).hexdigest()
     with SessionFactory() as session:
         query = select(EvalJob).where(EvalJob.fingerprint == fingerprint)

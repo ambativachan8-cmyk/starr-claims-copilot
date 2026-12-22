@@ -9,6 +9,7 @@ from app import chat, config, desk
 from app.extract import combine
 from app.rules import adjudicate
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
+from scripts.sample_policy import policy
 
 
 @pytest.fixture
@@ -16,11 +17,7 @@ def claim(monkeypatch):
     monkeypatch.setattr(config, "LLM_ENABLED", True)
     monkeypatch.setattr(config, "READER_MODEL", "hosted")
     docs = documents(BILL, SUMMARY)
-    page = dict(page=1, text="Nursing is reduced. 1 2 10 24 30 61 40,000")
-    codes = {f"{a}.{b}": page for a in range(1, 8) for b in range(1, 5)}
-    result, trace = adjudicate(
-        combine(docs, MEMBER, {}), MEMBER, dict(plan="SMART", clauses=codes)
-    )
+    result, trace = adjudicate(combine(docs, MEMBER, {}), MEMBER, policy())
     return trace | dict(docs=docs), result
 
 

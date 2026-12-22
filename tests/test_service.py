@@ -13,6 +13,7 @@ from app.main import app
 from app.models import EvalJob, new_job_id
 from app.rules import adjudicate
 from tests.test_rules import BILL, SUMMARY, MEMBER, documents
+from scripts.sample_policy import clause_texts
 
 
 def make_pdf(texts):
@@ -44,11 +45,10 @@ def test_reject_nonpublic_urls(url):
 def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
     pdf, _ = make_pdf([SUMMARY, BILL])
     _, photo = make_pdf(["Prescription\nRx example"])
-    policy, _ = make_pdf(
-        [
-            "1. Definitions\n2.1 Covered inpatient care.\n4.1 Room 1%, ICU 2%.\n4.2 Nursing charges.\n5.1 Gloves.\n6.1 Co-pay 10% from age 61."
-        ]
-    )
+    lines = [f"{code} {text}" for code, text in clause_texts("SMART").items()]
+    policy = pymupdf.open()
+    policy.new_page().insert_textbox((40, 40, 560, 800), "\n".join(lines), fontsize=9)
+    policy = policy.tobytes()
     (tmp_path / "smart_policy_wording.pdf").write_bytes(policy)
     monkeypatch.setattr(config, "POLICIES", str(tmp_path))
     monkeypatch.setattr(worker.core, "policy", lambda number: MEMBER)
@@ -71,7 +71,7 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
         assert len(record.trace["docs"]) == 3
         assert record.result["payable_amount"] == 15300, record.trace["issues"]
         assert record.trace["lines"][0]["page"] == 1
-        assert record.trace["policy"]["clauses"]["4.2"]["text"] == "Nursing charges."
+        assert record.trace["policy"]["clauses"]["4.2"]["text"].startswith("If the insured stays")
         assert "₹15,300" in client.get(path).text
         assert (
             client.get(path + "/page/1?row=1").content

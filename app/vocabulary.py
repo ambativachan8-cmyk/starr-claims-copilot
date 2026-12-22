@@ -46,6 +46,18 @@ SUBTOTAL = r"carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
 
+# The items clause 5.1 lists, and how hospitals print them. An item the policy adds later is
+# matched by its own words, and one it drops is no longer excluded.
+EXCLUDED_ITEMS = {
+    "admission kit": r"admission kit",
+    "toiletries": r"toiletr",
+    "attendant charges": r"attendant",
+    "diet charges for attendant": r"attendant",
+    "documentation charges": r"documentation",
+    "gloves": r"gloves",
+    "telephone charges": r"telephone",
+    "cosmetic charges": r"cosmetic(?! surg)",
+}
 # Policy treatment of an expense. Order matters: "diet charges for attendant" is not food
 # therapy and "operation room" is not a bed.
 EXPENSES = [
@@ -54,10 +66,7 @@ EXPENSES = [
         "covered",
         r"^(?!.*(?:non-?\s?medical|attendant|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
     ),
-    (
-        "excluded",
-        r"admission kit|toiletr|attendant|documentation|gloves|non-?\s?medical|telephone|cosmetic(?! surg)",
-    ),
+    ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     (
         "linked",
         r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|intensivist|ana?esthe|\bo\.?t\b|operat|theatre",
@@ -91,30 +100,49 @@ BOTH_EYES = r"\bbilateral\b|\bb/l\b|\bboth eyes?\b|\bou\b|(?=.*\b(?:right|re|rt)
 CATARACT = r"cataract|\bmotiy?a ?bind|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
 # Words that may stand between an organ and a stone, as in "renal lower calyceal calculus".
 SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|pelvic|calyceal|staghorn|junction|pole|the) ){0,3}"
-# The five treatments of clause 3.2, with the names and short forms hospitals use for them.
-SPECIFIC_WAIT = "|".join(
-    [
-        CATARACT,
-        r"inguinal hernia|inguinal hernio",
-        r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
-        r"hysterectomy|\bndvh\b|\btah\b|\btlh\b|\blavh\b|removal of (?:the )?(?:uterus|womb)",
-        r"(?:bach+e?dani|garbhashay|बच्चेदानी|गर्भाशय) (?:\S+ )?(?:nikal|निकाल)",
-        r"(?:gurde|gurda|गुर्दे|गुर्दा) (?:ki|mein|me|की|में) (?:pathri|पथरी)",
-        rf"\b(?:kidney|renal|ureter\w*) {SIDE}(?:stone|calcul)",
-        rf"\b(?:stones?|calcul(?:us|i)) (?:(?:in|of|at) )?{SIDE}(?:kidney|ureter)",
-        r"nephrolith|urolith|\bpcnl\b|\brirs\b|\bursl\b",
-    ]
-)
+# The treatments of clause 3.2, with the names and short forms hospitals use for them.
+LISTED = {
+    "cataract": CATARACT,
+    "inguinal hernia": r"inguinal hernia|inguinal hernio",
+    "knee replacement": r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
+    "hysterectomy": r"hysterectomy|\bndvh\b|\btah\b|\btlh\b|\blavh\b"
+    r"|removal of (?:the )?(?:uterus|womb)"
+    r"|(?:bach+e?dani|garbhashay|बच्चेदानी|गर्भाशय) (?:\S+ )?(?:nikal|निकाल)",
+    "kidney stones": r"(?:gurde|gurda|गुर्दे|गुर्दा) (?:ki|mein|me|की|में) (?:pathri|पथरी)"
+    rf"|\b(?:kidney|renal|ureter\w*) {SIDE}(?:stone|calcul)"
+    rf"|\b(?:stones?|calcul(?:us|i)) (?:(?:in|of|at) )?{SIDE}(?:kidney|ureter)"
+    r"|nephrolith|urolith|\bpcnl\b|\brirs\b|\bursl\b",
+}
+
+
+def waiting(listed):
+    """A pattern for the treatments a policy lists. A new one is matched by its own name."""
+    known = [LISTED.get(n, rf"\b{re.escape(n.removesuffix('s'))}") for n in listed]
+    return "|".join(known) or r"(?!)"  # an empty list matches nothing
+
+
+SPECIFIC_WAIT = waiting(LISTED)
 # "Dengue, old TKR" and "renal stone ruled out" name a treatment that was not given now.
-HEDGED = (
-    rf"\b(?:post|s/p|old|past|previous|prior|after|following|h/o|k/c/o|history of|known case of|no|not|advised)[ /-]+(?:\w+[ /-]+){{0,2}}?(?:{SPECIFIC_WAIT})"
-    rf"|(?:{SPECIFIC_WAIT})[^.,;·]{{0,30}}\b(?:ruled out|planned|scheduled|advised|deferred|postponed|ago|in (?:19|20)\d\d)\b"
-)
+def hedged(pattern):
+    return (
+        rf"\b(?:post|s/p|old|past|previous|prior|after|following|h/o|k/c/o|history of|known case of|no|not|advised)[ /-]+(?:\w+[ /-]+){{0,2}}?(?:{pattern})"
+        rf"|(?:{pattern})[^.,;·]{{0,30}}\b(?:ruled out|planned|scheduled|advised|deferred|postponed|ago|in (?:19|20)\d\d)\b"
+    )
 
 
-def treats_listed(text):
+HEDGED = hedged(SPECIFIC_WAIT)
+
+
+def treats_listed(text, listed=tuple(LISTED)):
     """Whether a clause 3.2 treatment is named as being given now, and not only as history."""
-    return bool(re.search(SPECIFIC_WAIT, re.sub(HEDGED, " ", text, flags=re.I), re.I))
+    pattern = waiting(listed)
+    now = re.sub(hedged(pattern), " ", text, flags=re.I)
+    return bool(re.search(pattern, now, re.I))
+
+
+def listed_treatments(text, terms):
+    """Whether the text names a clause 3.2 treatment at all, past or present."""
+    return bool(re.search(waiting(terms.get("listed", ())), text, re.I))
 
 
 # Printed words that OCR may damage, such as "Accomimouation" or "Froceaure:".
@@ -150,3 +178,22 @@ def expense(label):
             if re.search(pattern, text, re.I):
                 return kind
     return "unknown"
+
+
+def payable_kind(label, items):
+    """The treatment of a bill line under the items this policy really lists in clause 5.1.
+    None means the clause could not be read, so the usual items stand in."""
+    kind = expense(label)
+    if items is None:
+        return kind
+    for item in set(items) - set(EXCLUDED_ITEMS):
+        # "Physiotherapy charges" in the policy is "PHYSIOTHERAPY - 3 sittings" on a bill.
+        words = re.sub(r"\b(?:charges?|fees?|for|and|of|the|items?)\b", " ", item).split()
+        if all(re.search(rf"\b{w.removesuffix('s')}", label, re.I) for w in words):
+            return "excluded"
+    dropped = set(EXCLUDED_ITEMS) - set(items)
+    if kind == "excluded" and dropped:
+        kept = [EXCLUDED_ITEMS[item] for item in items if item in EXCLUDED_ITEMS]
+        if not re.search("|".join([*kept, r"non-?\s?medical"]), label, re.I):
+            return "unknown"  # no longer excluded, and no clause says it is covered
+    return kind

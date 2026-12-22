@@ -38,6 +38,8 @@ def test_a_reduction_after_the_total_has_many_names(after, decision):
         ("Cataract right eye", "partial"),
         ("Cataract both eyes", "query"),
         ("Bilateral cataract", "query"),
+        ("Bilateral cataract\nProcedure: Phaco with IOL right eye", "query"),
+        ("Cataract\nProcedure: Phaco with IOL, both eyes", "partial"),
         ("Pneumonia, old cataract surgery", "query"),
     ],
 )

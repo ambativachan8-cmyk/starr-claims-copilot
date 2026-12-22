@@ -5,11 +5,12 @@ written in other words, some with a changed limit, that no Starr policy contains
 """
 
 import argparse
+from pathlib import Path
 from time import perf_counter
 
 from app import config
 from app.clauses import read_limit, read_wording
-from app.rules import PLANS, wording
+from app.policy import wording
 
 # (limit, clause in other words, right answer). None means "it depends", which one number
 # cannot express, so any answer counts as wrong.
@@ -55,7 +56,8 @@ def main():
     parser.add_argument("--reworded", action="store_true")
     options = parser.parse_args()
     failures = 0
-    for plan in PLANS:
+    for file in sorted(Path(config.POLICIES).glob("*_policy_wording.pdf")):
+        plan = file.name.split("_")[0].upper()
         start = perf_counter()
         for limit in read_wording(wording(config.POLICIES, plan)):
             found = limit["found"]

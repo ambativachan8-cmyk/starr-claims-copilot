@@ -24,6 +24,7 @@ def wait_until_finished(client: TestClient, status_url: str) -> dict:
 
 def test_submit_returns_status_url_and_job_becomes_ready(monkeypatch):
     from tests.test_rules import BILL, SUMMARY, MEMBER, documents
+    from scripts.sample_policy import policy
     from app import worker, pipeline
 
     monkeypatch.setattr(worker, "download", lambda url: b"example")
@@ -37,10 +38,7 @@ def test_submit_returns_status_url_and_job_becomes_ready(monkeypatch):
     monkeypatch.setattr(
         pipeline,
         "wording",
-        lambda directory, plan: dict(
-            plan=plan,
-            clauses={f"{a}.{b}": {} for a in range(1, 8) for b in range(1, 5)},
-        ),
+        lambda directory, plan: policy(plan),
     )
     with TestClient(app) as client:  # 'with' runs startup, so the worker is running
         response = client.post("/api/eval/claims", json=CLAIM_BODY)

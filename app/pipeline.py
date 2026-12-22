@@ -13,7 +13,8 @@ import cv2
 from app import config
 from app.extract import combine, read_document
 from app.pages import render
-from app.rules import adjudicate, wording
+from app.policy import wording
+from app.rules import adjudicate
 from app.files import MAX_BATCH, MAX_FILE
 from app import vision
 from app.clauses import SPENT, cost_inr, interpret

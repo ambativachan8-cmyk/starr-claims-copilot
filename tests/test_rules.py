@@ -1,7 +1,9 @@
 from copy import deepcopy
 from app.extract import parse, combine
-from app.rules import adjudicate, wording
+from app.policy import wording
+from app.rules import adjudicate
 from app.schemas import ClaimResult
+from scripts.sample_policy import policy
 
 MEMBER = {
     "Plan": "SMART",
@@ -42,14 +44,10 @@ def documents(*texts):
     ]
 
 
-def decide(bill=BILL, summary=SUMMARY, prior=(), **changes):
+def decide(bill=BILL, summary=SUMMARY, prior=(), reworded=(), **changes):
     member = dict(MEMBER, **changes)
     data = combine(documents(bill, summary), member, prior)
-    policy = dict(
-        plan=member["Plan"],
-        clauses={f"{a}.{b}": {} for a in range(1, 8) for b in range(1, 5)},
-    )
-    result, trace = adjudicate(data, member, policy)
+    result, trace = adjudicate(data, member, policy(member["Plan"], reworded))
     assert sum(l["payable"] for l in trace["lines"]) == result["payable_amount"]
     return ClaimResult(**result)
 

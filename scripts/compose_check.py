@@ -24,6 +24,7 @@ import pymupdf
 
 from scripts import pretend_cloud
 from scripts.drill import CORE, FILES, QuietFiles, StandInCore
+from scripts.sample_policy import LIMITS, clause_texts
 
 DESK = "http://127.0.0.1:8011"
 COMPOSE = "docker compose -f compose.yaml -f scripts/compose.check.yaml".split()
@@ -35,44 +36,6 @@ HOSTED = dict(
     READER_KEY="",
     VISION_ENABLED="true",
 )
-WORDING = """Invented Policy for Testing
-2. Coverage
-2.1 Room rent, nursing, medicines and tests during a hospital stay are covered.
-3. Waiting periods
-3.1 Illness that starts within 30 days of the first policy start date is not payable.
-3.2 Cataract, hernia and knee replacement are payable only after 24 months of cover.
-4. Limits
-4.1 Room rent is payable up to {room} per day for a normal room and {icu} per day for ICU.
-4.2 Above that limit, nursing and doctor fees are paid in the same proportion.
-4.3 Cataract surgery is paid up to INR {cataract} per eye.
-5. Exclusions
-5.1 Gloves and toiletries are not payable.
-5.2 Cosmetic treatment is excluded.
-6. Cost sharing
-6.1 {copay}
-7. Claims
-7.2 The company may ask for more documents.
-7.4 Altered documents will be investigated."""
-PLANS = {
-    "SMART": dict(
-        room="1% of the sum insured",
-        icu="2% of the sum insured",
-        cataract="40,000",
-        copay="A co-payment of 10% applies when the insured is aged 61 or above.",
-    ),
-    "FAMILY": dict(
-        room="INR 6,000",
-        icu="INR 12,000",
-        cataract="35,000",
-        copay="No co-payment applies.",
-    ),
-    "SENIOR": dict(
-        room="INR 5,000",
-        icu="INR 10,000",
-        cataract="30,000",
-        copay="A co-payment of 20% applies to every claim.",
-    ),
-}
 # claim: (plan, bill number, expenses, printed total, decision, payable, flags)
 CLAIMS = {
     "ROOM": (
@@ -142,10 +105,11 @@ def prepare(root):
     policies.mkdir()
     served.mkdir()
     members = {}
-    for plan, limits in PLANS.items():
+    for plan in LIMITS:
+        clauses = "\n".join(f"{code} {text}" for code, text in clause_texts(plan).items())
         with pymupdf.open() as document:
             page = document.new_page()
-            page.insert_text((40, 60), WORDING.format(**limits), fontsize=9)
+            page.insert_textbox((40, 60, 560, 800), clauses, fontsize=9)
             document.save(policies / f"{plan.lower()}_policy_wording.pdf")
         members[plan] = dict(
             PolicyNumber=plan,

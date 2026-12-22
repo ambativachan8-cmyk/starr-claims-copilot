@@ -10,6 +10,7 @@ from app.extract import combine
 from app.rules import adjudicate
 from app.vocabulary import ACCIDENT, SPECIFIC_WAIT, treats_listed
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
+from scripts.sample_policy import policy
 
 
 def test_expiry_busy_lost_ack_and_replay(monkeypatch):
@@ -76,9 +77,7 @@ def reader(monkeypatch, *answers):
 
 def judged(bill):
     data = combine(documents(bill, SUMMARY), MEMBER, {})
-    wording = {f"{a}.{b}": {} for a in range(1, 8) for b in range(1, 5)}
-    policy = dict(plan="SMART", clauses=wording)
-    return adjudicate(data, MEMBER, policy, clauses.interpret(data, policy))
+    return adjudicate(data, MEMBER, policy(), clauses.interpret(data, policy()))
 
 
 def test_reader_prices_an_unknown_line_but_a_human_decides(monkeypatch):
@@ -125,34 +124,17 @@ def test_wording_is_read_once_and_a_wrong_reading_changes_nothing(
     monkeypatch.setattr(
         clauses,
         "ask",
-        lambda *args: asked.append(1) or dict(quote="limit", value=999, unit="percent"),
+        lambda *args: asked.append(1) or dict(quote="insured", value=999, unit="percent"),
     )
-    page = dict(page=1, text="limit 1 2 10 24 30 61 40,000")
-    codes = {f"{a}.{b}": page for a in range(1, 8) for b in range(1, 5)}
-    policy = dict(plan="SMART", sha256="x", clauses=codes)
+    smart = policy() | dict(sha256="x")
     data = combine(documents(BILL, SUMMARY), MEMBER, {})
     for _ in range(2):
-        reading = clauses.interpret(data, policy)
-        result, _ = adjudicate(data, MEMBER, policy, reading)
+        reading = clauses.interpret(data, smart)
+        result, _ = adjudicate(data, MEMBER, smart, reading)
         assert (result["decision"], result["payable_amount"]) == ("partial", 15300)
     assert len(asked) == 7 and reading["state"].startswith("0 of 7")
 
 
-def test_changed_wording_stops_the_claim_without_the_model():
-    page = dict(page=1, text="1 2 12 24 30 61 40,000")
-    codes = {f"{a}.{b}": page for a in range(1, 8) for b in range(1, 5)}
-    data = combine(documents(BILL, SUMMARY), MEMBER, {})
-    result, trace = adjudicate(data, MEMBER, dict(plan="SMART", clauses=codes))
-    assert result["decision"] == "query"
-    assert trace["issues"] == ["Policy §6.1 no longer matches our rule: Co-pay"]
-
-
-CLAUSES = {
-    "3.1": "Illness within 30 days is not payable. This does not apply to accidents.",
-    "3.2": "Cataract, inguinal hernia, knee replacement, hysterectomy and kidney stones "
-    "are payable only after 24 months.",
-    "5.2": "Cosmetic treatment and self-inflicted injury are excluded.",
-}
 NO = dict(applies="no", policy_words=None, record_words=None)
 
 
@@ -164,12 +146,7 @@ def admission(monkeypatch, summary, start="2025-06-01", ask=None, **answer):
     monkeypatch.setattr(clauses, "ask", ask or (lambda *args, **kwargs: reply))
     member = MEMBER | dict(FirstPolicyStartDate=start)
     data = combine(documents(BILL, summary), member, {})
-    texts = {f"{a}.{b}": dict(page=1, text="") for a in range(1, 8) for b in range(1, 5)}
-    texts |= {code: dict(page=1, text=text) for code, text in CLAUSES.items()}
-    texts["4.1"] = texts["4.3"] = texts["6.1"] = dict(page=1, text="1 2 10 61 40,000")
-    texts["3.1"]["text"] += " 30"
-    policy = dict(plan="SMART", clauses=texts)
-    return adjudicate(data, member, policy, clauses.interpret(data, policy))
+    return adjudicate(data, member, policy(), clauses.interpret(data, policy()))
 
 
 def test_the_model_catches_a_listed_treatment_our_words_miss(monkeypatch):
@@ -210,10 +187,7 @@ def test_a_waiting_period_denies_only_when_both_readers_agree(monkeypatch):
     for text, decision in (("Pneumonia, old TKR", "query"), ("TKR right", "reject")):
         data = combine(documents(BILL, SUMMARY.replace("Pneumonia", text)), MEMBER, {})
         member = MEMBER | dict(FirstPolicyStartDate="2025-06-01")
-        page = dict(page=1, text="1 2 10 24 30 61 40,000")
-        codes = {f"{a}.{b}": page for a in range(1, 8) for b in range(1, 5)}
-        policy = dict(plan="SMART", clauses=codes)
-        assert adjudicate(data, member, policy, reading)[0]["decision"] == decision
+        assert adjudicate(data, member, policy(), reading)[0]["decision"] == decision
 
 
 def test_excluded_care_always_needs_an_officer_and_quotes_are_checked(monkeypatch):

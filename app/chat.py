@@ -78,7 +78,7 @@ def evidence(trace, result):
 COMMON = set(
     "the and for this that with from what when which where who how was were does did are "
     "there any claim show tell much many has have his her its bill page policy clause "
-    "cover covered".split()
+    "cover covered hospital charge charges charged".split()
 )
 
 

@@ -499,3 +499,18 @@ def test_a_retry_waits_longer_each_time_and_lets_new_claims_go_first(monkeypatch
         worker.run_one_job()
     assert order == ["REBOOT-1", "REBOOT-2"] * 3
     assert waits == [0, 0, 5, 5, 10, 10]
+
+
+def test_new_policy_wording_does_not_replay_an_old_answer(monkeypatch, tmp_path):
+    create_tables()
+    monkeypatch.setattr("app.config.POLICIES", str(tmp_path))
+    request = ("WORDING-1", "P", True, ["https://example.org/w"])
+    (tmp_path / "smart_policy_wording.pdf").write_bytes(b"co-payment of 10%")
+    key = enqueue(*request)
+    assert enqueue(*request) == key
+    (tmp_path / "smart_policy_wording.pdf").write_bytes(b"co-payment of 15%")
+    replacement = enqueue(*request)
+    assert replacement != key
+    with SessionFactory.begin() as session:
+        for job in (key, replacement):
+            session.get(EvalJob, job).status = "failed"

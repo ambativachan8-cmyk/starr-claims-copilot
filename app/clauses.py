@@ -22,7 +22,8 @@ import httpx
 
 from app import config
 from app.aws_key import bearer, forget
-from app.rules import limits_in_use, rupees
+from app.policy import limits_in_use
+from app.rules import rupees
 from app.vocabulary import expense, treats_listed
 
 TREATMENTS = {
@@ -100,7 +101,7 @@ LIMIT_EXAMPLES = [
 LIMIT_UNITS = {
     "Normal room, per day": ("percent", "rupees"),
     "ICU, per day": ("percent", "rupees"),
-    "Cataract, per eye": ("rupees",),
+    "Cataract, per eye": ("rupees", "percent"),
     "Co-pay": ("percent",),
     "Co-pay from age": ("years",),
     "Wait for illness": ("days",),
@@ -111,7 +112,7 @@ LIMIT_ANSWER = dict(
     type="object",
     properties=dict(
         quote=dict(type="string", maxLength=90),
-        value=dict(type="integer"),
+        value=dict(type="number"),
         unit=dict(type="string", enum=UNITS),
     ),
     required=["quote", "value", "unit"],
@@ -258,7 +259,7 @@ def read_limit(subject, text):
     question = f"Clause: {text}\nQuestion: {LIMIT_QUESTIONS[subject]}"
     answer = ask(LIMIT_GUIDE, LIMIT_EXAMPLES, question, LIMIT_ANSWER)
     quote, value = " ".join(answer["quote"].split()).rstrip("."), answer["value"]
-    printed = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", quote)]
+    printed = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", quote)]
     # Whole words only, so "0" is not found inside "20%".
     if not quote or not re.search(rf"(?<!\w){re.escape(quote)}(?!\w)", text, re.I):
         return None
@@ -280,7 +281,7 @@ def shown(subject, value):
 
 def read_wording(policy):
     """Read each limit once per policy wording and keep the result beside the claims."""
-    rules = limits_in_use(policy["plan"])
+    rules = limits_in_use(policy)
     # Another model or another question must read the wording afresh.
     questions = repr(
         (config.READER_MODEL, LIMIT_GUIDE, LIMIT_EXAMPLES, LIMIT_QUESTIONS, rules)
@@ -294,7 +295,8 @@ def read_wording(policy):
         clause = policy["clauses"][code]
         found = read_limit(subject, clause["text"])
         limit = dict(subject=subject, code=code, page=clause["page"])
-        limit.update(held=held, rule=shown(subject, held), found=found)
+        rule = "Not a wording the rules know" if held is None else shown(subject, held)
+        limit.update(held=held, rule=rule, found=found)
         if found:
             limit["model"] = shown(subject, found["value"])
         limits.append(limit)
@@ -333,7 +335,7 @@ def read_care(bundle, policy):
     # reads its plain English too, but that alone is a doubt and never confirms a denial.
     listed = quoted(answer["listed"], policy["clauses"]["3.2"]["text"])
     given = re.sub(r"\b(?:no|not|without)\b[^.]*", "", treatment, flags=re.I)
-    if listed or treats_listed(given):
+    if listed or treats_listed(given, policy["terms"].get("listed", ())):
         care["3.2"] = dict(policy=listed, record=treatment)
     return care
 
