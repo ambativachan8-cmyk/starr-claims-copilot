@@ -224,6 +224,7 @@ def reconcile_one():
     if job is None:
         return False
     receipt = dict(job.receipt or {})
+    receipt.pop("error", None)  # An earlier attempt's error is in the activity log.
     try:
         if "submission" not in receipt:
             receipt["submission"] = core.push(job.claim_id, job.action)
@@ -242,7 +243,9 @@ def reconcile_one():
         current = session.get(EvalJob, job.id)
         current.receipt = receipt
         current.sync = outcome
-        log(session, current, "Core · " + outcome)
+        reference = receipt.get("submission", {}).get("ReferenceNumber", "no reference")
+        problem = " · " + receipt["error"] if "error" in receipt else ""
+        log(session, current, f"Core · {outcome} · {reference}{problem}")
     return True
 
 

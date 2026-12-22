@@ -3,6 +3,7 @@
 import io
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 from threading import Event, Thread
@@ -12,6 +13,7 @@ import httpx
 import numpy as np
 import pymupdf
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy.exc import OperationalError
 
@@ -19,7 +21,8 @@ from app import clauses, config, files, pages, vision, worker
 from app.core import Core, CoreFault
 from app.database import SessionFactory, create_tables
 from app.jobs import enqueue
-from app.models import EvalJob
+from app.main import app
+from app.models import EvalJob, new_job_id
 
 
 def saved(image, kind, **options):
@@ -205,3 +208,45 @@ def test_a_model_reply_of_any_shape_never_stops_the_claim(monkeypatch):
         answer = httpx.Response(200, json=reply, request=httpx.Request("POST", "http://m"))
         monkeypatch.setattr(clauses, "send", lambda *args: answer)
         assert vision.read_again([doc], [b"page"]) == 0
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(config, "SOAP_WRITES", True)
+    create_tables()
+    with SessionFactory.begin() as session:
+        session.query(EvalJob).delete()
+    # Without "with", the background worker stays off and nothing is really sent.
+    yield TestClient(app, follow_redirects=False)
+    with SessionFactory.begin() as session:
+        session.query(EvalJob).delete()
+
+
+def reviewed(claim_id, decision="partial", **values):
+    """A claim that an officer has decided, straight into the database."""
+    key = new_job_id()
+    result = dict(decision="partial", payable_amount=1, fraud_flags=[])
+    result["fields"] = dict(patient_name="Asha Example", diagnosis="Fever")
+    action = dict(decision=decision, amount=1, request_id=key)
+    row = dict(policy_number="P", file_urls=[], channel="desk", status="ready")
+    row |= dict(id=key, fingerprint=key, claim_id=claim_id, result=result, action=action)
+    with SessionFactory.begin() as session:
+        session.add(EvalJob(**row | values))
+    return key
+
+
+def test_one_claim_uploaded_twice_is_decided_once_in_the_core(client):
+    asked, first, second = (
+        reviewed("SAME", decision) for decision in ("query", "partial", "approve")
+    )
+    # The hospital's answer to a query comes as a new upload, so that one may follow.
+    codes = [client.post(f"/review/{k}/sync").status_code for k in (asked, first, second)]
+    assert codes == [303, 303, 409]
+
+
+def test_simultaneous_clicks_cannot_pass_the_write_limit(client, monkeypatch):
+    monkeypatch.setattr(config, "SOAP_WRITE_LIMIT", 2)
+    keys = [reviewed(f"LIMIT-{n}") for n in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        replies = pool.map(lambda key: client.post(f"/review/{key}/sync"), keys)
+    assert sorted(r.status_code for r in replies) == [303] * 2 + [409] * 6
