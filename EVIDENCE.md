@@ -117,8 +117,8 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 104 tests. | No tamper-proof log store. |
-| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose check failed its first run on an empty password in the check itself. Fixed, not yet rerun. Hindi handwriting not measured. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 105 tests. | No tamper-proof log store. |
+| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries, not yet rerun. Hindi handwriting not measured. |
 
 ## How to repeat this
 

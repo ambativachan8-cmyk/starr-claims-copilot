@@ -3,7 +3,7 @@
 import logging
 import threading
 from decimal import Decimal
-from time import perf_counter
+from time import perf_counter, sleep
 import httpx
 from sqlalchemy import select
 from app import config
@@ -42,8 +42,9 @@ def claim_next_job():
         job = session.scalar(
             select(EvalJob)
             .where(EvalJob.status == "queued")
-            # Live requests go ahead of desk practice and history backfill.
-            .order_by(EvalJob.channel != "eval", EvalJob.created_at)
+            # Live requests go ahead of desk practice and history backfill, and a new
+            # claim never waits behind one that is being tried again.
+            .order_by(EvalJob.channel != "eval", EvalJob.attempts, EvalJob.created_at)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
@@ -138,6 +139,7 @@ def run_one_job():
     job = claim_next_job()
     if not job:
         return False
+    sleep(config.RETRY_WAIT_SECONDS * (job.attempts - 1))
     try:
         process_job(job)
     except Exception as error:

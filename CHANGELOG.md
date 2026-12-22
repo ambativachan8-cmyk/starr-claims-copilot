@@ -56,6 +56,7 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Answer officers' own questions from one claim, and drop an answer whose numbers are not in the evidence it names.
 - Fix the Compose check. Its first run failed because it gave the desk an empty password, which our own Compose file refuses. The full install had not been proven, although an earlier note here implied it.
 - Remove an old page-reading experiment.
+- Wait before each retry, so a claim survives a server or file host that needs time to come back. New claims go first. The first full Compose run in CI found this.
 - Open the review page for a bill that charges both a ward and an ICU. It had crashed for the officer although the API answered.
 - Search the policy, ledger and fraud checks when no model can answer an officer's question. "What is the room limit?" had returned an unrelated bill row.
 - Tell a piece of a date apart from a skipped bill row, so a forged total beside a side panel is named.

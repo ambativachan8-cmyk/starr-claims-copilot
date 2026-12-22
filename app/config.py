@@ -14,6 +14,8 @@ DATABASE_URL = (
 EVAL_HOOK_ENABLED = os.getenv("EVAL_HOOK_ENABLED", "false").lower() == "true"
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 MAX_JOB_ATTEMPTS = int(os.getenv("MAX_JOB_ATTEMPTS", "3"))
+# Before a second try, then twice this before a third. A rebooting host needs time.
+RETRY_WAIT_SECONDS = float(os.getenv("RETRY_WAIT_SECONDS", "5"))
 WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "0.5"))
 CORE_URL = os.getenv("CORE_URL") or "https://d1zpa9eaxy19y4.cloudfront.net/core"
 OFFICER_PASSWORD = os.getenv("OFFICER_PASSWORD", "")

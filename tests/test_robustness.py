@@ -10,7 +10,7 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from app import files, worker
+from app import config, files, worker
 from app.database import SessionFactory, create_tables
 from app.extract import amounts, combine, join_bills, mismatch, parse, vote
 from app.jobs import enqueue
@@ -407,3 +407,25 @@ def test_blurred_copy_of_an_invoice_is_not_a_conflict():
     # A different printed total is a real conflict, however well each copy adds up.
     blurred["total"]["amount"] += 500
     assert join_bills([clear, blurred])[1]
+
+
+def test_a_retry_waits_longer_each_time_and_lets_new_claims_go_first(monkeypatch):
+    create_tables()
+    with SessionFactory.begin() as session:
+        session.query(EvalJob).filter_by(status="queued").delete()
+    order, waits = [], []
+    monkeypatch.setattr(config, "RETRY_WAIT_SECONDS", 5)
+    monkeypatch.setattr(worker, "sleep", waits.append)
+
+    def outage(job):
+        order.append(job.claim_id)
+        raise httpx.ConnectError("The host is still starting")
+
+    monkeypatch.setattr(worker, "process_job", outage)
+    enqueue("REBOOT-1", "P", True, ["https://a.example/1"])
+    worker.run_one_job()
+    enqueue("REBOOT-2", "P", True, ["https://a.example/2"])
+    for _ in range(5):
+        worker.run_one_job()
+    assert order == ["REBOOT-1", "REBOOT-2"] * 3
+    assert waits == [0, 0, 5, 5, 10, 10]
