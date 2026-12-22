@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 import cv2
 import numpy as np
@@ -20,36 +22,71 @@ TESSERACT = (
     or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 )
 
+MAX_PIXELS = 25_000_000
+
+
+# MuPDF cannot be interrupted, and while it draws, no other thread of this service can run.
+# A 700-byte file can keep it busy for hours. So it draws in a second process, which stays
+# open between claims and can be stopped.
+PDF_SECONDS = 60
+painter = None
+
 
 def render(data):
-    if data.startswith(b"%PDF"):
-        with pymupdf.open(stream=data, filetype="pdf") as doc:
-            if doc.needs_pass or not 1 <= len(doc) <= 50:
-                raise ValueError("unreadable document")
-            for page in doc:
-                scale = min(
-                    1450 / max(page.rect.width, 1), 2200 / max(page.rect.height, 1)
-                )
-                pix = page.get_pixmap(
-                    matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY
-                )
-                yield np.frombuffer(pix.samples, dtype=np.uint8).reshape(
-                    pix.height, pix.width
-                )
-    else:
-        with Image.open(
-            io.BytesIO(data), formats=["JPEG", "PNG", "WEBP", "TIFF"]
-        ) as photo:
-            if (
-                photo.width * photo.height > 25_000_000
-                or getattr(photo, "n_frames", 1) != 1
-            ):
-                raise ValueError("oversized or multiple images")
-            photo = ImageOps.exif_transpose(photo).convert("L")
-            scale = min(1450 / photo.width, 2200 / photo.height)
-            yield np.array(
-                photo.resize((int(photo.width * scale), int(photo.height * scale)))
+    """Every page of a file, as a gray picture at reading size."""
+    # Some hospital systems put a blank line or a byte mark before the PDF header.
+    if b"%PDF-" not in data[:1024]:
+        return photo_pages(data)
+    global painter
+    painter = painter or ProcessPoolExecutor(1)
+    try:
+        return painter.submit(pdf_pages, data).result(PDF_SECONDS)
+    except (TimeoutError, BrokenProcessPool):
+        painter.kill_workers()
+        painter = None
+        raise ValueError("unreadable document") from None
+
+
+def pdf_pages(data):
+    pictures = []
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        if doc.needs_pass or not 1 <= len(doc) <= 50:
+            raise ValueError("unreadable document")
+        for page in doc:
+            scale = min(1450 / max(page.rect.width, 1), 2200 / max(page.rect.height, 1))
+            pix = page.get_pixmap(
+                matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY
             )
+            samples = np.frombuffer(pix.samples, dtype=np.uint8)
+            pictures.append(samples.reshape(pix.height, pix.width))
+    return pictures
+
+
+def photo_pages(data):
+    with Image.open(
+        io.BytesIO(data), formats=["JPEG", "PNG", "WEBP", "TIFF"]
+    ) as photo:
+        # A scanner puts one page in each TIFF frame. A second frame in a phone photo is
+        # only a brightness map or a thumbnail, so there the first frame is the page.
+        frames = photo.n_frames if photo.format == "TIFF" else 1
+        if frames > 50:
+            raise ValueError("too many pages")
+        for frame in range(frames):
+            photo.seek(frame)
+            yield shrink(photo)
+
+
+def shrink(photo):
+    """One photographed page at reading size."""
+    if photo.width * photo.height > MAX_PIXELS:
+        # Phones take 50 megapixels. A JPEG can be opened at a half or a quarter of its size,
+        # so the full picture never fills the memory. Other formats have no such short cut.
+        photo.draft("L", (1450, 2200))
+    if photo.width * photo.height > MAX_PIXELS:
+        raise ValueError("oversized image")
+    page = ImageOps.exif_transpose(photo).convert("L")
+    scale = min(1450 / page.width, 2200 / page.height)
+    return np.array(page.resize((int(page.width * scale), int(page.height * scale))))
 
 
 def even_light(gray):
