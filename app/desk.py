@@ -152,7 +152,11 @@ def answer(job, question):
     """Return a grounded observation or abstain. No cross-claim index."""
     text = question.lower()
     trace = job.trace
-    if "pay" in text or "deduct" in text or "why" in text:
+    if re.search(r"quer|reject|decision|propos|approv", text):
+        proposal, _ = chat.evidence(trace, job.result)[0]
+        flags = [flag.replace("_", " ") for flag in job.result["fraud_flags"]]
+        return dict(text=proposal, sources=[], quotes=flags + trace["issues"])
+    if re.search(r"\bwhy\b|deduct|reduc|payable|payout|\bpaid\b", text):
         cuts = [line for line in trace["lines"] if line["payable"] < line["amount"]]
         words = [word for word in re.findall(r"[a-z]{4,}", text) if word != "charges"]
         for line in trace["lines"]:
@@ -174,45 +178,9 @@ def answer(job, question):
                     source=doc["total"],
                     text=f"Printed ₹{doc['total']['amount']:,.2f}. This invoice's rows add up to ₹{sum(l['amount'] for l in doc['lines']):,.2f}.",
                 )
-    tokens = {
-        s
-        for s in re.findall(r"\w+", text)
-        if len(s) > 3
-        and s
-        not in (
-            "what",
-            "does",
-            "when",
-            "this",
-            "claim",
-            "show",
-            "from",
-            "with",
-            "which",
-            "where",
-            "much",
-            "there",
-            "were",
-        )
-    }
-    for key, item in trace["sources"].items():
-        if tokens.intersection(key.split("_")):
-            return dict(
-                source=item, text=key.replace("_", " ").title() + " · " + item["value"]
-            )
-    matches = [
-        (
-            len(tokens.intersection(re.findall(r"\w+", r["text"].lower()))),
-            d["page"],
-            index,
-            r["text"],
-        )
-        for d in trace["docs"]
-        for index, r in enumerate(d["rows"])
-    ]
-    if matches and max(matches)[0]:
-        _, page, row, quote = max(matches)
-        return dict(source=dict(page=page, row=row), text=quote)
+    if found := chat.search(trace, job.result, chat.words(question)):
+        text, where = found
+        return dict(text=text, sources=[dict(where, text="Open")] if where else [])
     return dict(text="I couldn't find evidence for that in this claim.")
 
 

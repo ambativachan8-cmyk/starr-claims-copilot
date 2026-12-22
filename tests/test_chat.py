@@ -1,9 +1,11 @@
 """The claim chat shows an answer only when the evidence it names carries it."""
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 
-from app import chat, config
+from app import chat, config, desk
 from app.extract import combine
 from app.rules import adjudicate
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
@@ -60,3 +62,24 @@ def test_chat_survives_a_dead_model(claim, monkeypatch):
 
     monkeypatch.setattr(chat, "ask", dead)
     assert chat.grounded(*claim, "Why?") is None
+
+
+@pytest.mark.parametrize(
+    "question,expected",
+    [
+        ("Why was nursing reduced?", "Nursing"),
+        ("What did the hospital charge for the pharmacy?", "Pharmacy"),
+        ("What was the diagnosis?", "Diagnosis: Pneumonia"),
+        ("How long was the room stay?", "a day for 2 days"),
+        ("Is there any fraud?", "no flag"),
+        ("Why was this approved?", "Proposal: "),
+        ("Who won the cricket match?", "couldn't find"),
+    ],
+)
+def test_without_a_model_the_desk_still_finds_the_right_evidence(
+    claim, monkeypatch, question, expected
+):
+    monkeypatch.setattr(config, "LLM_ENABLED", False)
+    trace, result = claim
+    job = SimpleNamespace(trace=trace, result=result)
+    assert expected in desk.answer(job, question)["text"]

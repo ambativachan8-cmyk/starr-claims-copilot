@@ -64,8 +64,8 @@
 {% if d.identity_note %}<p>{{d.identity_note}}</p>{% endif %}{% if d.copy_of is defined %}<p>Invoice already counted on page {{d.copy_of+1}}.</p>{% endif %}
 {% for read in d.reads %}<small>Read {{loop.index}} · {{read|join(', ')}}</small>{% endfor %}</details>{% endfor %}
 </section>
-<section id="ask"><form method="post" action="/review/{{job.id}}/ask#ask"><label>Ask this claim</label>
-<div class="top"><input name="question" value="{{question}}" placeholder="Why was the payout reduced?" maxlength="180" required aria-label="Question"><button>Ask</button></div></form>
+<section id="ask"><form method="post" action="/review/{{job.id}}/ask#ask"><label for="question">Ask this claim</label>
+<div class="top"><input id="question" name="question" value="{{question}}" placeholder="Why was the payout reduced?" maxlength="180" required><button>Ask</button></div></form>
 {% if reply %}<p class="note">{% if reply.sources is defined %}{{reply.text}}{% for s in reply.sources %}<br><small>{{source(s,s.text)}}</small>{% endfor %}{% for quote in reply.quotes %}<br><small>{{quote}}</small>{% endfor %}{% else %}{{source(reply.source,reply.text)}}{% endif %}</p>{% endif %}</section>
 </aside></div>
 {% endif %}

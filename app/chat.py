@@ -38,8 +38,21 @@ def evidence(trace, result):
     facts += [
         (f"Fraud flag: {flag.replace('_', ' ')}", None)
         for flag in result["fraud_flags"]
+    ] or [("Fraud checks raised no flag on this claim", None)]
+    facts += [
+        # A name the core confirmed is shown as the core spells it.
+        (
+            f"{key.replace('_', ' ').capitalize()}: "
+            f"{result['fields'].get(key) or item['value']}",
+            item,
+        )
+        for key, item in trace["sources"].items()
     ]
     facts += [(text, None) for text in trace["issues"] + trace["notes"]]
+    for room in trace["rooms"]:
+        kind = "ICU" if room["icu"] else "Room"
+        text = f"{kind} stay: {rupees(room['rate'])} a day for {room['days']} days"
+        facts.append((text, dict(page=room["page"], row=room["row"])))
     for line in trace["lines"]:
         text = (
             f"Bill line {line['label']}: billed {rupees(line['amount'])}, payable "
@@ -60,6 +73,37 @@ def evidence(trace, result):
             text = f"Page {doc['page'] + 1}, {doc['kind']}: {row['text']}"
             facts.append((text, dict(page=doc["page"], row=index)))
     return facts[:400]
+
+
+COMMON = set(
+    "the and for this that with from what when which where who how was were does did are "
+    "there any claim show tell much many has have his her its bill page policy clause "
+    "cover covered".split()
+)
+
+
+def words(text):
+    """Words worth matching. Dropping the ending joins limits to limit."""
+    text = re.sub(r"\bco[- ]?pay\w*", "copay", text.lower())
+    found = [w for w in re.findall(r"[a-z0-9]{3,}", text) if w not in COMMON]
+    return {w.removesuffix("s")[:6] for w in found}
+
+
+def search(trace, result, asked):
+    """The best matching fact without a model. A rare word counts for more. In a
+    tie, checked facts and policy beat raw page text, then the shorter fact wins."""
+    facts = [(fact, words(fact[0])) for fact in evidence(trace, result)[1:]]
+    spread = {word: sum(word in seen for _, seen in facts) for word in asked}
+    scores = [
+        (
+            sum(1 / spread[w] for w in asked & seen),
+            not text.startswith("Page "),
+            -len(seen),
+        )
+        for (text, _), seen in facts
+    ]
+    best = max(scores)
+    return facts[scores.index(best)][0] if best[0] else None
 
 
 def numbers(text):
