@@ -20,3 +20,4 @@ scratch/
 *.log
 CLAUDE.md
 fly.toml
+private/

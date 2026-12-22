@@ -41,6 +41,11 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Find a bill table by its arithmetic. A column that adds up to the printed total is the bill.
 - Keep a claim alive when one page breaks or a link is dead, and stop a claim that keeps crashing the service.
 - Remove the model's opinion on the diagnosis. It was wrong on 19 of 40.
+- Give the model a job it does well. It reads all 19 limits in the three policies and quotes each one, and code checks the quote. Before this it never ran on the client's claims.
+- Send a claim to an officer when a rule's number is no longer printed in the policy, with the model on or off.
+- Give the reader its own network address. After a desk crash it had stayed attached to a dead one.
+- Cap how many decisions a desk can send to the core.
+- Add a check that installs the whole stack from nothing, kills it mid-claim and carries on.
 - Give officers named logins, India time, lakh grouping, plain reasons and a link to the earlier claim behind a duplicate.
 
 ## M7 · Pending

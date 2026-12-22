@@ -31,9 +31,16 @@ Use [llama.cpp](https://github.com/ggml-org/llama.cpp) (tested Windows CPU build
 llama-server -m local.gguf --host 127.0.0.1 --port 8091 -c 2048 -t 4 -np 1 --no-webui
 ```
 
-Set LLM_ENABLED=true for the app and evaluator. The reader answers one bounded question by picking from a fixed list. Which policy treatment fits an expense that no rule recognises? The answer prices a provisional line, and the claim always goes to an officer.
+Set LLM_ENABLED=true for the app and evaluator. The reader has two bounded jobs.
 
-The quotation always comes from the policy PDF. Only the expense name reaches the model, never patient identity. If the reader is down, the rules carry on alone.
+| Job | When | What code checks |
+|---|---|---|
+| Read each limit in the policy wording and quote it | Once per wording, then shown on every claim | The quote must be in the PDF word for word, contain the number and use the right unit. Then it is compared with the rule in use |
+| Pick a treatment for an expense no rule recognises | Per unknown expense | It must be one of four options. The claim always goes to an officer |
+
+`python -m scripts.check_reader --reworded` reproduces the results. The model never changes a rupee. If a rule's number is no longer printed in its clause, the claim goes to an officer even with the model off.
+
+The quotation always comes from the policy PDF. Only policy text and expense names reach the model, never patient identity. If the reader is down, the rules carry on alone.
 
 ## Exercise the contract
 
@@ -61,18 +68,19 @@ The example URL illustrates shape only. The body returned is `{"status_url":"...
 
 ## On-prem Compose
 
-Supply the variables in .env.example privately. Set POLICY_DIR to the three wordings, MODEL_DIR to the folder containing local.gguf, LLM_ENABLED=true and a strong OFFICER_PASSWORD. Run `docker compose --profile reader config --quiet` and `docker compose --profile reader up --build -d`. Verify /health, reader availability, the desk and a fresh probe. Compose exposes only 127.0.0.1:8011. The reader shares the desk network namespace and binds only its loopback port. The database and images persist in a named volume. Compose configuration was checked, container execution remains unverified.
+Supply the variables in .env.example privately. Set POLICY_DIR to the three wordings, MODEL_DIR to the folder containing local.gguf, LLM_ENABLED=true and a strong OFFICER_PASSWORD. Run `docker compose --profile reader config --quiet` and `docker compose --profile reader up --build -d`. Verify /health, reader availability, the desk and a fresh probe. Compose exposes only 127.0.0.1:8011. The reader has no published port. The database and images persist in a named volume.
+
+`python -m scripts.compose_check --models DIRECTORY` proves the install on any Docker host. It starts the whole stack from nothing with invented claims and a stand-in core, kills the desk mid-claim, and takes an officer decision through to the core. GitHub runs it on every push.
 
 ### Public host
 
-Any single Linux VM in an Indian region with Docker, 2 vCPUs and 4 GB of memory fits this design. Point a domain at it, open ports 80 and 443, set SITE_DOMAIN and `PUBLIC_BASE_URL=https://<that domain>`, then run both commands. Caddy obtains the HTTPS certificate.
+Any single Ubuntu 24.04 VM in an Indian region with 2 vCPUs and 4 GB of memory fits this design. Point a domain at it and open ports 80 and 443. The script installs Docker, checks the model file, asks for the secrets, starts everything and loads earlier claims for duplicate checks. Caddy obtains the HTTPS certificate. Run it again to update.
 
 ```sh
-docker compose --profile reader --profile public up --build -d
-docker compose run --rm history   # once, loads earlier claims for duplicate checks
+sudo bash scripts/setup_server.sh desk.example.in
 ```
 
-SOAP_WRITES defaults to false. Only a claim an officer has reviewed can be sent, and only when enabled. Eval jobs never submit. Use the organizer's synthetic sandbox only, with permission.
+SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a desk can ever send. Only a claim an officer has reviewed can be sent, and only when enabled. Eval jobs never submit. Use the organizer's synthetic sandbox only, with permission.
 
 ## Feature status
 
@@ -80,13 +88,13 @@ SOAP_WRITES defaults to false. Only a claim an officer has reviewed can be sent,
 |---|---|---|
 | M1 | Discovery questions, five-officer pilot, deployment and rollback design | Confirm assumptions with client |
 | M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Real handwriting, sustained load |
-| M3 | Three plans, a reason and clause on every line, clause reader for unknown expenses | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
+| M3 | Three plans, a reason and clause on every line, every policy limit read by the model with checked quotes | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
 | M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
 | M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
-| Bonus | Claim-scoped questions, Compose install with HTTPS | Container run on a Docker host, Hindi handwriting |
+| Bonus | Claim-scoped questions, Compose install with HTTPS | Hindi handwriting |
 
 ## AI usage log
 
