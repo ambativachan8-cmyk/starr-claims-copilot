@@ -34,6 +34,10 @@ LLM_ENABLED = os.getenv("LLM_ENABLED", "false").lower() == "true"
 # A hosted reader needs a model name and a key. The local one needs neither.
 READER_MODEL = os.getenv("READER_MODEL", "")
 READER_KEY = os.getenv("READER_KEY", "")
+# On a Google Cloud server, an AWS role to borrow for an hour at a time instead of a key.
+READER_ROLE = os.getenv("READER_ROLE", "")
+# Where the role is borrowed. Only the server's identity goes there, never claim data.
+READER_STS_REGION = os.getenv("READER_STS_REGION") or "ap-south-1"
 # Only for a model that can see. It gives doubtful pages a second reading.
 VISION_ENABLED = os.getenv("VISION_ENABLED", "false").lower() == "true"
 # Rupees per million tokens, so every claim can report what it cost.

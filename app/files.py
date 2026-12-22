@@ -12,6 +12,15 @@ MAX_FILE = 12 * 1024 * 1024
 MAX_BATCH = 64 * 1024 * 1024
 
 
+# IPv6 ranges that carry an IPv4 address inside, such as a cloud server's own 169.254 one.
+WRAPPED_IPV4 = [ipaddress.ip_network(n) for n in ("64:ff9b::/96", "::/96")]
+
+
+def is_public(address):
+    wrapped = any(address in network for network in WRAPPED_IPV4)
+    return address.is_global and not address.is_multicast and not wrapped
+
+
 def target(value):
     """Return a URL pinned to one verified public address, plus the original host."""
     parsed = urlsplit(value)
@@ -36,7 +45,7 @@ def target(value):
     ]
     # Many small servers have no IPv6 route, so try IPv4 first.
     addresses.sort(key=lambda address: address.version)
-    if not addresses or any(not a.is_global or a.is_multicast for a in addresses):
+    if not addresses or not all(map(is_public, addresses)):
         raise ValueError("Public address required")
     return url.copy_with(host=str(addresses[0])), dict(
         headers={"Host": url.host, "Accept-Encoding": "identity"},

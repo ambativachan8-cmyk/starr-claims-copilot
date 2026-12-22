@@ -5,6 +5,7 @@ import hashlib
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from time import perf_counter
 
 import cv2
@@ -34,6 +35,16 @@ def read_safely(page):
     except (OSError, ValueError, cv2.error, subprocess.SubprocessError):
         blank = dict(kind="other", page=index, rows=[], observations={}, lines=[])
         return blank | dict(issues=[]), cv2.imencode(".jpg", gray)[1].tobytes(), False
+
+
+def usable(member):
+    """The member record, or None when the core left out a date the rules need."""
+    try:
+        date.fromisoformat(member["DateOfBirth"])
+        date.fromisoformat(member["FirstPolicyStartDate"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return member
 
 
 def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
@@ -76,6 +87,7 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
         times["ingest"] = perf_counter() - start
         progress("Checking membership")
         member, times["policy"] = membership.result()
+        member = usable(member)
     start = perf_counter()
     first = copy.deepcopy(docs)
     bundle = combine(docs, member, prior)

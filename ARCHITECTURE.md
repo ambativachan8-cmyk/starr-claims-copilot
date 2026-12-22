@@ -82,6 +82,16 @@ A claim with open questions or a fraud flag gets its pages read again by a visio
 
 A forged total therefore cannot be tidied away by a helpful model. If the model is down, the first reading stands. The feature is off until a hosted model in an Indian region is configured, and it has not been scored on real model output yet.
 
+## Which clause does this treatment fall under?
+
+Clause 3.2 makes five treatments wait 24 months, and clause 5.2 excludes cosmetic care, self-inflicted injury and care abroad. Hospitals rarely use the policy's words. They write "TKR", "Lichtenstein hernioplasty" or "NDVH". A word list alone would pay some of those claims by mistake, so two readers judge every treatment.
+
+1. **Rules.** A word list with the common names and short forms gives the first answer, with or without a model.
+2. **Hosted model.** It writes the treatment in plain English, names the item on the clause's list or says none, and answers yes or no for accident and exclusion. It must quote the policy and the hospital record. Code drops a quote that is not really there, and runs the word list over the model's plain English as a second net.
+3. **Code compares them.** If they differ, the claim becomes a query that shows the officer both quotes. The model cannot reject a claim, approve one or change an amount.
+
+A wrong model answer therefore costs an officer a look. It cannot cost the insurer or the patient money by itself. If the model is down, the rules carry on alone and the page says so.
+
 ## Explain the money
 
 1. Reconcile names, dates and bill numbers. When discharge precedes admission, keep the flag, report the date that another page or the billed room days support, and show the officer what was printed. Use the sum of individual lines as total_billed. Compare separately with the printed total. Same-claim copies count once. Suspect evidence goes to query under §7.4 and never triggers automatic denial.
@@ -121,8 +131,8 @@ The clauses we cite match the client's `policy_clauses` on all 20. We also cite 
 - [Zeep](https://github.com/mvantellingen/python-zeep) normally binds a WSDL. The organizer returns prose even at /?wsdl. The adapter builds SOAP 1.1 elements, parses with defusedxml, retries transient faults and transport failures with backoff, refreshes before 25 calls or five minutes and reauthenticates on expiry. Permanent errors stop. A lost response reuses the same action ID. A mismatch requires human follow-up.
 - Python fractions make rounding inspectable. The clause reader reads every limit out of the policy wording with an exact quote, and suggests a treatment for an expense no rule recognises. Code drops a quote that is not in the PDF, a number the quote does not contain and a unit that does not fit. The limits are read once per wording and saved.
 - Two checks watch the policy. Plain code sends the claim to an officer when a rule's number is no longer printed in its clause. The model catches what that cannot, such as two limits swapped, and says what the clause now means. Its disagreement is shown but does not stop claims, because one wrong reading would stop every claim on that plan. An unknown expense always goes to an officer.
-- The model's opinion on which waiting period fits a diagnosis was removed on 22 Dec. It disagreed with the rule on 19 of 40 diagnoses and was wrong each time. 
-- The clause reader never receives patient identity. The second reading and the chat do, because they work on the claim's own pages, so both need a model that runs in India. Chat sees one claim only. With a hosted model it must name the evidence it used, and code drops an answer whose numbers are not in that evidence. Otherwise word matching finds the closest checked fact, clause or page row, or refuses.
+- The 0.5B model's opinion on which waiting period fits a diagnosis was removed on 22 Dec. It disagreed with the rule on 19 of 40 diagnoses and was wrong each time. The job came back with a hosted 235B model, because [that one passed](EVIDENCE.md#which-clause-a-treatment-falls-under). It runs only when a hosted model is set.
+- The local clause reader never receives patient identity. The hosted treatment check, second reading and chat work on the claim's own pages, so they need a model that runs in India. Chat sees one claim only. With a hosted model it must name the evidence it used, and code drops an answer whose numbers are not in that evidence. Otherwise word matching finds the closest checked fact, clause or page row, or refuses.
 - FastAPI, SQLite and an in-process worker simplify a solo pilot. One process only. Restart requeues processing rows. A second instance could reclaim an active job. Do not scale replicas without expiring leases, a concurrent invoice index, shared private storage and PostgreSQL transaction tests. Use [Playwright](https://github.com/microsoft/playwright) for browser checks outside the service.
 - One Compose stack on one server in an Indian region. No managed platform sits between the claims and the client.
 

@@ -1,3 +1,5 @@
+import re
+
 import httpx
 import pytest
 from defusedxml.ElementTree import fromstring
@@ -6,6 +8,7 @@ from app import clauses, config
 from app.core import Core, CoreFault
 from app.extract import combine
 from app.rules import adjudicate
+from app.vocabulary import SPECIFIC_WAIT
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 
@@ -142,3 +145,123 @@ def test_changed_wording_stops_the_claim_without_the_model():
     result, trace = adjudicate(data, MEMBER, dict(plan="SMART", clauses=codes))
     assert result["decision"] == "query"
     assert trace["issues"] == ["Policy §6.1 no longer matches our rule: Co-pay"]
+
+
+CLAUSES = {
+    "3.1": "Illness within 30 days is not payable. This does not apply to accidents.",
+    "3.2": "Cataract, inguinal hernia, knee replacement, hysterectomy and kidney stones "
+    "are payable only after 24 months.",
+    "5.2": "Cosmetic treatment and self-inflicted injury are excluded.",
+}
+NO = dict(applies="no", policy_words=None, record_words=None)
+
+
+def admission(monkeypatch, summary, start="2025-06-01", ask=None, **answer):
+    """Judge one admission with the hosted model's reading of the treatment."""
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    monkeypatch.setattr(config, "READER_MODEL", "hosted")
+    reply = {"treatment": "", "listed": "none", "3.1": NO, "5.2": NO} | answer
+    monkeypatch.setattr(clauses, "ask", ask or (lambda *args, **kwargs: reply))
+    member = MEMBER | dict(FirstPolicyStartDate=start)
+    data = combine(documents(BILL, summary), member, {})
+    texts = {f"{a}.{b}": dict(page=1, text="") for a in range(1, 8) for b in range(1, 5)}
+    texts |= {code: dict(page=1, text=text) for code, text in CLAUSES.items()}
+    texts["4.1"] = texts["4.3"] = texts["6.1"] = dict(page=1, text="1 2 10 61 40,000")
+    texts["3.1"]["text"] += " 30"
+    policy = dict(plan="SMART", clauses=texts)
+    return adjudicate(data, member, policy, clauses.interpret(data, policy))
+
+
+def test_the_model_catches_a_listed_treatment_our_words_miss(monkeypatch):
+    summary = SUMMARY.replace("Pneumonia", "Uterine bleeding, NDVH done")
+    result, _ = admission(monkeypatch, summary)
+    assert result["decision"] == "partial"
+    paid = result["payable_amount"]
+    found = dict(listed="hysterectomy", treatment="Vaginal hysterectomy")
+    result, trace = admission(monkeypatch, summary, **found)
+    # It can stop a payment. It can never reject a claim or change the amount.
+    assert (result["decision"], result["payable_amount"]) == ("query", paid)
+    assert trace["issues"] == [
+        "Check clause 3.2: the model reads “Vaginal hysterectomy”, "
+        "the policy says “hysterectomy”"
+    ]
+    # After 24 months the same reading changes nothing.
+    result, _ = admission(monkeypatch, summary, "2020-06-01", **found)
+    assert result["decision"] == "partial"
+
+
+def test_a_waiting_period_denies_only_when_both_readers_agree(monkeypatch):
+    summary = SUMMARY.replace("Pneumonia", "Pneumonia, old TKR")
+    for answer, decision in (
+        # Both name it, yet "old" makes it a doubt.
+        (dict(listed="knee replacement"), "query"),
+        (dict(treatment="Pneumonia"), "query"),
+        # Its plain English repeats the old surgery, yet it answered none.
+        (dict(treatment="Pneumonia after total knee replacement"), "query"),
+    ):
+        assert admission(monkeypatch, summary, **answer)[0]["decision"] == decision
+    given = SUMMARY.replace("Pneumonia", "Severe OA, TKR right")
+    agreed = dict(listed="knee replacement", treatment="Right total knee replacement")
+    assert admission(monkeypatch, given, **agreed)[0]["decision"] == "reject"
+    assert admission(monkeypatch, given)[0]["decision"] == "query"
+    # Without a model, a past mention is a doubt and a plain one is a denial.
+    monkeypatch.setattr(config, "READER_MODEL", "")
+    reading = dict(state="", readings=[])
+    for text, decision in (("Pneumonia, old TKR", "query"), ("TKR right", "reject")):
+        data = combine(documents(BILL, SUMMARY.replace("Pneumonia", text)), MEMBER, {})
+        member = MEMBER | dict(FirstPolicyStartDate="2025-06-01")
+        page = dict(page=1, text="1 2 10 24 30 61 40,000")
+        codes = {f"{a}.{b}": page for a in range(1, 8) for b in range(1, 5)}
+        policy = dict(plan="SMART", clauses=codes)
+        assert adjudicate(data, member, policy, reading)[0]["decision"] == decision
+
+
+def test_excluded_care_always_needs_an_officer_and_quotes_are_checked(monkeypatch):
+    def excluded(applies, policy_words, record_words):
+        words = dict(policy_words=policy_words, record_words=record_words)
+        return {"5.2": dict(applies=applies) | words}
+
+    real = excluded("Yes", "Cosmetic treatment", "Pneumonia")
+    result, trace = admission(monkeypatch, SUMMARY, **real)
+    assert result["decision"] == "query" and "“Cosmetic treatment”" in trace["issues"][0]
+    # Invented words are never shown, but the doubt still reaches an officer.
+    invented = excluded(True, "dental treatment", "nose reshaping")
+    result, trace = admission(monkeypatch, SUMMARY, **invented)
+    assert result["decision"] == "query"
+    assert "dental" not in str(trace["issues"]) and "nose" not in str(trace["issues"])
+
+
+def test_a_silent_model_is_never_a_silent_payment(monkeypatch):
+    def down(*args, **kwargs):
+        raise httpx.ConnectError("down")
+
+    result, trace = admission(monkeypatch, SUMMARY, ask=down)
+    assert result["decision"] == "query" and "could not be reached" in trace["issues"][0]
+    # Past the 24 months clause 3.2 cannot apply, so the rules are enough.
+    result, _ = admission(monkeypatch, SUMMARY, "2020-06-01", ask=down)
+    assert result["decision"] == "partial"
+
+
+def test_an_empty_reply_is_an_error_the_desk_expects():
+    with pytest.raises(ValueError):
+        clauses.decode(None, clauses.CARE_ANSWER)
+
+
+def test_listed_treatments_by_common_name():
+    for words in (
+        "TKR right",
+        "Phaco with IOL",
+        "TAH with BSO",
+        "Left PCNL",
+        "Renal lower calyceal calculus",
+        "Stone in left ureter",
+    ):
+        assert re.search(SPECIFIC_WAIT, words, re.I), words
+    for words in (
+        "Total hip replacement",
+        "Umbilical hernia",
+        "Gall stones with renal failure",
+        "Phacomatosis",
+        "Femoral hernia groin",
+    ):
+        assert not re.search(SPECIFIC_WAIT, words, re.I), words

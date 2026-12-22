@@ -69,15 +69,30 @@ EXPENSES = [
 ]
 
 # "Acute kidney injury" is an illness, not an accident.
-ACCIDENT = r"accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
+ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
 # A signature line repeats the hospital's name, as in "For Satguru Trauma Centre".
 INSTITUTION = r"\b[a-z]+(?:\W+\w+)?\W+(?:centre|center|clinic|institute)\b|\b(?:trauma|accident|burns?|fracture|stone|cosmetic)\W+hospital\b"
 # Care that clause 5.2 never covers.
-EXCLUDED_CARE = r"\bcosmetic\b|self[- ]?inflict|self[- ]?harm|suicid|outside india"
-CATARACT = r"cataract|phacoemulsification"
-SPECIFIC_WAIT = (
-    CATARACT
-    + r"|inguinal hernia|knee replacement|knee arthroplasty|hysterectomy|kidney stone|renal (?:stone|calcul)|ureteric (?:stone|calcul)|nephrolith|urolith"
+EXCLUDED_CARE = r"(?<!non-)(?<!non )\bcosmetic\b|self[- ]?inflict|self[- ]?harm|suicid|outside india"
+CATARACT = r"cataract|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
+# Words that may stand between an organ and a stone, as in "renal lower calyceal calculus".
+SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|pelvic|calyceal|staghorn|junction|pole|the) ){0,3}"
+# The five treatments of clause 3.2, with the names and short forms hospitals use for them.
+SPECIFIC_WAIT = "|".join(
+    [
+        CATARACT,
+        r"inguinal hernia|inguinal hernio",
+        r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
+        r"hysterectomy|\btah\b|\btlh\b|\blavh\b|removal of (?:the )?(?:uterus|womb)",
+        rf"\b(?:kidney|renal|ureter\w*) {SIDE}(?:stone|calcul)",
+        rf"\b(?:stones?|calcul(?:us|i)) (?:(?:in|of|at) )?{SIDE}(?:kidney|ureter)",
+        r"nephrolith|urolith|\bpcnl\b|\brirs\b|\bursl\b",
+    ]
+)
+# "Dengue, old TKR" and "renal stone ruled out" name a treatment that was not given now.
+HEDGED = (
+    rf"\b(?:post|s/p|old|past|previous|prior|h/o|history of|no|not|advised)\W+(?:\w+\W+){{0,2}}?(?:{SPECIFIC_WAIT})"
+    rf"|(?:{SPECIFIC_WAIT})[^.·]{{0,25}}\bruled out\b"
 )
 
 

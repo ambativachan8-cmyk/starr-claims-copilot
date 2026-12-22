@@ -15,6 +15,7 @@ from app.vocabulary import (
     ACCIDENT,
     CATARACT,
     EXCLUDED_CARE,
+    HEDGED,
     ICU,
     PAST,
     SPECIFIC_WAIT,
@@ -100,7 +101,8 @@ def eligibility(fields, clinical, member, narrative=""):
     at = date.fromisoformat(fields["admission_date"])
     age = relativedelta(at, date.fromisoformat(member["DateOfBirth"])).years
     start = date.fromisoformat(member["FirstPolicyStartDate"])
-    if re.search(EXCLUDED_CARE, clinical, re.I):
+    given = re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", clinical, flags=re.I)
+    if re.search(EXCLUDED_CARE, given, re.I):
         return "5.2", age
     # "No history of accident" is not evidence of one.
     positive = re.sub(r"\bno\b[^.·]*", "", f"{clinical} . {narrative}", flags=re.I)
@@ -113,6 +115,52 @@ def eligibility(fields, clinical, member, narrative=""):
     ):
         return "3.2", age
     return None, age
+
+
+def second_opinion(care, denied, fields, clinical, member):
+    """Points where the model's reading of the treatment differs from the rules."""
+    if not member or not fields["admission_date"]:
+        return []
+    at = date.fromisoformat(fields["admission_date"])
+    start = date.fromisoformat(member["FirstPolicyStartDate"])
+    waiting = at < start + relativedelta(months=LISTED_MONTHS)
+    if denied == "3.2" and re.search(HEDGED, clinical, re.I):
+        # A past or doubtful mention must not reject a claim, whoever read it.
+        return ["Check clause 3.2: the listed treatment may be past or ruled out"]
+    if care is None:
+        return []
+    read = None
+    if "5.2" in care:
+        read = "5.2"
+    elif at < start + relativedelta(days=ILLNESS_DAYS) and "3.1" not in care:
+        read = "3.1"
+    elif waiting and "3.2" in care:
+        read = "3.2"
+    points = []
+    words = care.get(read or denied) or {}
+    if read != denied or (read == "3.2" and not words["policy"]):
+        why = "the model reads this treatment differently from the rules"
+        if words.get("record"):
+            why = f"the model reads “{words['record']}”"
+            if words["policy"]:
+                why += f", the policy says “{words['policy']}”"
+        points.append(f"Check clause {read or denied}: {why}")
+    listed = care.get("3.2", {}).get("policy") or ""
+    if re.search(CATARACT, listed, re.I) and not re.search(CATARACT, clinical, re.I):
+        points.append("Check clause 4.3: the model reads this as cataract surgery")
+    return points
+
+
+def unchecked_wait(fields, member):
+    """The hosted model was expected and did not answer, so a listed treatment written in
+    other words could slip through the 24-month wait."""
+    if not member or not fields["admission_date"]:
+        return []
+    start = date.fromisoformat(member["FirstPolicyStartDate"])
+    ends = start + relativedelta(months=LISTED_MONTHS)
+    if date.fromisoformat(fields["admission_date"]) >= ends:
+        return []
+    return ["Check clause 3.2: the model could not be reached to read this treatment"]
 
 
 def mentioned_wait(fields, clinical, member, narrative):
@@ -198,6 +246,9 @@ def adjudicate(bundle, member, policy, reading=None):
     fields = bundle["fields"]
     clinical, narrative = bundle["clinical"], bundle.get("narrative", "")
     denied, age = eligibility(fields, clinical, member, narrative)
+    issues += second_opinion(reading.get("care"), denied, fields, clinical, member)
+    if reading.get("unchecked") and not denied:
+        issues += unchecked_wait(fields, member)
     if not denied and mentioned_wait(fields, clinical, member, narrative):
         issues.append("Check the 24-month condition mentioned in the discharge summary")
     # The diagnosis may be unreadable while the history still names excluded care.

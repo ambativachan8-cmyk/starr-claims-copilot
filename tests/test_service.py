@@ -30,6 +30,8 @@ def make_pdf(texts):
         "https://[::1]/",
         "https://127.0.0.1/",
         "https://169.254.169.254/",
+        "http://[64:ff9b::a9fe:a9fe]/",
+        "http://[::169.254.169.254]/",
         "https://10.0.0.2",
         "https://x@example.org",
     ],
@@ -246,3 +248,31 @@ def test_the_officer_can_open_and_question_a_messy_claim(bill, summary, member):
         assert client.get(f"/review/{key}").status_code == 200
         asked = client.post(f"/review/{key}/ask", data=dict(question="Which room?"))
         assert asked.status_code == 200
+
+
+def test_the_officer_sees_both_quotes_and_model_text_is_never_markup():
+    docs = documents(BILL, SUMMARY)
+    words = dict(policy="hysterectomy", record="<script>NDVH</script>")
+    reading = dict(state="Read", readings=[], care={"3.2": words})
+    result, trace = adjudicate(combine(docs, MEMBER, {}), MEMBER, None, reading)
+    assert result["decision"] == "query"
+    key = new_job_id()
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with SessionFactory.begin() as session:
+            session.add(
+                EvalJob(
+                    id=key,
+                    fingerprint=key,
+                    claim_id="CARE",
+                    policy_number="S-123",
+                    file_urls=[],
+                    network=True,
+                    channel="desk",
+                    status="ready",
+                    result=result,
+                    trace=trace | dict(docs=docs, times={}),
+                )
+            )
+        page = client.get(f"/review/{key}").text
+    assert "“hysterectomy”" in page and "&lt;script&gt;NDVH" in page
+    assert "<script>NDVH" not in page

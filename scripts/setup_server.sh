@@ -29,10 +29,11 @@ if [ ! -f .env ]; then
   read -rsp "Sandbox password: " soap_password; echo
   read -rsp "Password for the officer login: " officer_password; echo
   read -rp "Hosted reader address, or Enter for the local model: " reader_url
-  reader_key= reader_model= vision=false
+  reader_key= reader_role= reader_model= vision=false
   if [ -n "$reader_url" ]; then
     read -rp "Hosted model name: " reader_model
-    read -rsp "Hosted reader key: " reader_key; echo
+    read -rp "AWS role to borrow, or Enter to type a key: " reader_role
+    [ -n "$reader_role" ] || { read -rsp "Hosted reader key: " reader_key; echo; }
     vision=true
   fi
   # Single quotes keep Compose from expanding a $ inside a password.
@@ -47,6 +48,7 @@ LLM_ENABLED=true
 READER_URL='$reader_url'
 READER_MODEL='$reader_model'
 READER_KEY='$reader_key'
+READER_ROLE='$reader_role'
 VISION_ENABLED=$vision
 SOAP_WRITES=false
 POLICY_DIR=./private/pack/policies
