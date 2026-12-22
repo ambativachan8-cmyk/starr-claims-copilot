@@ -42,6 +42,19 @@ Set LLM_ENABLED=true for the app and evaluator. The reader has two bounded jobs.
 
 The quotation always comes from the policy PDF. Only policy text and expense names reach the model, never patient identity. If the reader is down, the rules carry on alone.
 
+## Hosted reader
+
+Any server that speaks the OpenAI chat format can replace the local model. Use one that runs in an Indian region.
+
+| Setting | Meaning |
+|---|---|
+| READER_URL | Address before `/v1/chat/completions` |
+| READER_MODEL, READER_KEY | Model name and key. Leave both empty for the local model |
+| VISION_ENABLED | true only for a model that can see. It gives doubtful pages a [second reading](ARCHITECTURE.md#the-second-reading) and is off by default |
+| READER_INPUT_INR, READER_OUTPUT_INR | ₹ per million tokens, so each claim shows what it cost |
+
+A hosted model also lets officers ask a claim free-form questions. An answer appears only when it names its evidence and every number in it is printed there.
+
 ## Exercise the contract
 
 Set EVAL_HOOK_ENABLED=true. On a released host, set PUBLIC_BASE_URL to its exact external HTTPS origin. POST `/api/eval/claims` with the following shape, using accessible document URLs.
@@ -70,7 +83,7 @@ The example URL illustrates shape only. The body returned is `{"status_url":"...
 
 Supply the variables in .env.example privately. Set POLICY_DIR to the three wordings, MODEL_DIR to the folder containing local.gguf, LLM_ENABLED=true and a strong OFFICER_PASSWORD. Run `docker compose --profile reader config --quiet` and `docker compose --profile reader up --build -d`. Verify /health, reader availability, the desk and a fresh probe. Compose exposes only 127.0.0.1:8011. The reader has no published port. The database and images persist in a named volume.
 
-`python -m scripts.compose_check --models DIRECTORY` proves the install on any Docker host. It starts the whole stack from nothing with invented claims and a stand-in core, kills the desk mid-claim, and takes an officer decision through to the core. GitHub runs it on every push.
+`python -m scripts.compose_check --models DIRECTORY` checks the install on any Docker host. It starts the whole stack from nothing with invented claims and a stand-in core, kills the desk mid-claim, and takes an officer decision through to the core. GitHub runs it on every push.
 
 ### Public host
 
@@ -94,7 +107,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
 | M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
-| Bonus | Claim-scoped questions, Compose install with HTTPS | Hindi handwriting |
+| Bonus | Claim-scoped questions, Compose files with HTTPS | A passing Compose run, Hindi handwriting |
 
 ## AI usage log
 
@@ -104,5 +117,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 21 Dec | Codex inspected the brief and starter, wrote and revised OCR, rules, SOAP, worker, UI, tests, scoring, packaging and documentation. | Executed local and sandbox checks documented in EVIDENCE.md. The entrant still needs to review and defend this work personally. |
 | 21 Dec | Local Qwen selects a supported clause treatment. Tesseract reads documents. | Constrained choices, independent rule check and quotation from policy text. A pharmacy misclassification was discarded during testing. |
 | 22 Dec | Claude Code audited the build, found the defects listed in the changelog, rewrote the parser and clause reader, and added tests. A second Claude agent wrote three claim sets, and a third agent a sealed fourth, without seeing this code. | Recorded each first score before fixing anything. Compared old and new code on those sets and on the supplied pack. Rejected a cloud vision model because the OCR text was already right. Checked rounding against the labels when the two sources disagreed. |
+| 22 Dec | Claude Code added the second reading, the hosted reader and the evidence-checked chat. | Tested with stand-in replies, including a model that hides forged totals. Not yet run against a real hosted model. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

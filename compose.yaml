@@ -21,7 +21,12 @@ services:
       SOAP_WRITE_LIMIT: ${SOAP_WRITE_LIMIT:-25}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       LLM_ENABLED: ${LLM_ENABLED:-false}
-      READER_URL: http://reader:8091
+      READER_URL: ${READER_URL:-http://reader:8091}
+      READER_MODEL: ${READER_MODEL:-}
+      READER_KEY: ${READER_KEY:-}
+      VISION_ENABLED: ${VISION_ENABLED:-false}
+      READER_INPUT_INR: ${READER_INPUT_INR:-0}
+      READER_OUTPUT_INR: ${READER_OUTPUT_INR:-0}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u;u.urlopen('http://127.0.0.1:8080/health',timeout=3)"]

@@ -1,4 +1,4 @@
-"""Local clause reader. A small language model does two bounded jobs.
+"""Clause reader. A language model does two bounded jobs.
 
 1. It reads every limit out of the policy wording and quotes the words it relied on. Code
    drops a quote that is not in the PDF, then compares the number with the rule in use.
@@ -12,6 +12,7 @@ names reach it, never a patient identity.
 import json
 import re
 from hashlib import sha256
+from time import sleep
 
 import httpx
 
@@ -110,7 +111,20 @@ LIMIT_ANSWER = dict(
 )
 
 
-def ask(guide, examples, question, schema):
+# (input, output) tokens of every call since the claim started. The worker runs one claim
+# at a time. An officer's question answered meanwhile is counted with it.
+SPENT = []
+
+
+def cost_inr():
+    read, written = (sum(column) for column in zip((0, 0), *SPENT))
+    return (
+        read * config.READER_INPUT_INR + written * config.READER_OUTPUT_INR
+    ) / 1_000_000
+
+
+def ask(guide, examples, question, schema, max_tokens=80, timeout=20):
+    """Ask any server that speaks the OpenAI chat format, on this machine or hosted."""
     messages = [dict(role="system", content=guide)]
     for example, choice in examples:
         messages += [
@@ -118,21 +132,45 @@ def ask(guide, examples, question, schema):
             dict(role="assistant", content=json.dumps(choice)),
         ]
     messages.append(dict(role="user", content=question))
-    response = httpx.post(
-        config.READER_URL + "/v1/chat/completions",
-        json=dict(
-            messages=messages,
-            temperature=0,
-            seed=7,
-            max_tokens=80,
-            response_format=dict(type="json_schema", json_schema=dict(schema=schema)),
-            chat_template_kwargs=dict(enable_thinking=False),
-        ),
-        timeout=20,
-        trust_env=False,
-    )
-    content = response.raise_for_status().json()["choices"][0]["message"]["content"]
-    return json.loads(content)
+    body = dict(messages=messages, temperature=0, max_tokens=max_tokens)
+    headers = {}
+    if config.READER_MODEL:
+        # Hosted models may ignore a schema, so code checks the shape of every answer.
+        body.update(model=config.READER_MODEL)
+        headers = dict(Authorization=f"Bearer {config.READER_KEY}")
+    else:
+        shape = dict(type="json_schema", json_schema=dict(schema=schema))
+        body.update(seed=7, response_format=shape)
+        body.update(chat_template_kwargs=dict(enable_thinking=False))
+    for attempt in range(3):
+        response = httpx.post(
+            config.READER_URL + "/v1/chat/completions",
+            json=body,
+            headers=headers,
+            timeout=timeout,
+            trust_env=False,
+        )
+        if response.status_code not in (429, 503) or attempt == 2:
+            break
+        sleep(2**attempt)
+    reply = response.raise_for_status().json()
+    usage = reply.get("usage") or {}
+    SPENT.append((usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)))
+    return decode(reply["choices"][0]["message"]["content"], schema)
+
+
+def decode(content, schema):
+    """Read the JSON in a reply, with or without a code fence around it."""
+    text = re.sub(r"^\s*```(?:json)?|```\s*$", "", content.strip()).strip()
+    if "enum" in schema:
+        choice = text.strip('"')
+        if choice not in schema["enum"]:
+            raise ValueError("Answer is not one of the options")
+        return choice
+    answer = json.loads(text)
+    if any(key not in answer for key in schema.get("required", [])):
+        raise ValueError("Answer is missing a key")
+    return answer
 
 
 def read_limit(subject, text):
@@ -163,7 +201,10 @@ def shown(subject, value):
 def read_wording(policy):
     """Read each limit once per policy wording and keep the result beside the claims."""
     rules = limits_in_use(policy["plan"])
-    questions = repr((LIMIT_GUIDE, LIMIT_EXAMPLES, LIMIT_QUESTIONS, rules))
+    # Another model or another question must read the wording afresh.
+    questions = repr(
+        (config.READER_MODEL, LIMIT_GUIDE, LIMIT_EXAMPLES, LIMIT_QUESTIONS, rules)
+    )
     key = sha256((policy["sha256"] + questions).encode()).hexdigest()[:24]
     saved = config.STATE / f"wording-{key}.json"
     if saved.exists():

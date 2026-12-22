@@ -28,6 +28,13 @@ if [ ! -f .env ]; then
   read -rp "Sandbox username: " soap_user
   read -rsp "Sandbox password: " soap_password; echo
   read -rsp "Password for the officer login: " officer_password; echo
+  read -rp "Hosted reader address, or Enter for the local model: " reader_url
+  reader_key= reader_model= vision=false
+  if [ -n "$reader_url" ]; then
+    read -rp "Hosted model name: " reader_model
+    read -rsp "Hosted reader key: " reader_key; echo
+    vision=true
+  fi
   # Single quotes keep Compose from expanding a $ inside a password.
   cat > .env <<SETTINGS
 SITE_DOMAIN='$domain'
@@ -37,6 +44,10 @@ SOAP_PASSWORD='$soap_password'
 OFFICER_PASSWORD='$officer_password'
 EVAL_HOOK_ENABLED=true
 LLM_ENABLED=true
+READER_URL='$reader_url'
+READER_MODEL='$reader_model'
+READER_KEY='$reader_key'
+VISION_ENABLED=$vision
 SOAP_WRITES=false
 POLICY_DIR=./private/pack/policies
 PACK_DIR=./private/pack

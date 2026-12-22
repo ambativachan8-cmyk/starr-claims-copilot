@@ -49,6 +49,14 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Add a check that installs the whole stack from nothing, kills it mid-claim and carries on.
 - Give officers named logins, India time, lakh grouping, plain reasons and a link to the earlier claim behind a duplicate.
 
+**Second reading and hosted model.** Built and tested with stand-in replies. Not yet scored with a real model.
+
+- Read a doubtful claim's pages again with a vision model before asking an officer or raising a flag. Code keeps only what the OCR text and the bill's own arithmetic support.
+- Accept any OpenAI-compatible model, and show what each claim cost in rupees.
+- Answer officers' own questions from one claim, and drop an answer whose numbers are not in the evidence it names.
+- Fix the Compose check. Its first run failed because it gave the desk an empty password, which our own Compose file refuses. The full install had not been proven, although an earlier note here implied it.
+- Remove an old page-reading experiment.
+
 ## M7 · Pending
 
 The Scale portal announces a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

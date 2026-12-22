@@ -1,0 +1,62 @@
+"""The claim chat shows an answer only when the evidence it names carries it."""
+
+import httpx
+import pytest
+
+from app import chat, config
+from app.extract import combine
+from app.rules import adjudicate
+from tests.test_rules import BILL, MEMBER, SUMMARY, documents
+
+
+@pytest.fixture
+def claim(monkeypatch):
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    monkeypatch.setattr(config, "READER_MODEL", "hosted")
+    docs = documents(BILL, SUMMARY)
+    page = dict(page=1, text="Nursing is reduced. 1 2 10 24 30 61 40,000")
+    codes = {f"{a}.{b}": page for a in range(1, 8) for b in range(1, 5)}
+    result, trace = adjudicate(
+        combine(docs, MEMBER, {}), MEMBER, dict(plan="SMART", clauses=codes)
+    )
+    return trace | dict(docs=docs), result
+
+
+def cite(claim, words):
+    facts = chat.evidence(*claim)
+    return f"E{next(n for n, (text, _) in enumerate(facts, 1) if words in text)}"
+
+
+def reply(monkeypatch, **answer):
+    monkeypatch.setattr(chat, "ask", lambda *args, **options: answer)
+
+
+def test_supported_answer_links_to_the_printed_row(claim, monkeypatch):
+    nursing = cite(claim, "Bill line Nursing")
+    reply(monkeypatch, answer="Nursing was cut from ₹4,000 to ₹1,800.", cites=[nursing])
+    found = chat.grounded(*claim, "Why was nursing cut?")
+    assert found["sources"][0]["page"] == 0
+
+
+@pytest.mark.parametrize(
+    "text,cites",
+    [
+        ("Nursing was paid ₹9,999.", None),  # a number that is not in the evidence
+        ("Nursing was cut.", []),  # no evidence named
+        ("Nursing was cut.", ["E9999"]),  # evidence that does not exist
+        ("Nursing was cut.", ["everything"]),
+        ("", None),
+    ],
+)
+def test_unsupported_answers_are_dropped(claim, monkeypatch, text, cites):
+    default = [cite(claim, "Bill line Nursing")]
+    reply(monkeypatch, answer=text, cites=default if cites is None else cites)
+    assert chat.grounded(*claim, "Why?") is None
+
+
+def test_chat_survives_a_dead_model(claim, monkeypatch):
+    def dead(*args, **options):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(chat, "ask", dead)
+    assert chat.grounded(*claim, "Why?") is None

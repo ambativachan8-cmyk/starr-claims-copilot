@@ -68,6 +68,10 @@ Qwen2.5-0.5B, running locally. Reproduce with `python -m scripts.check_reader --
 
 The three wrong answers were confident and quoted real words. "Two years" was read as 2 months. That is why the model does not set limits, amounts or decisions.
 
+## The second reading, before any real model
+
+This tests our acceptance rules and says nothing about a model's accuracy. We gave the rules perfect transcripts of nine hard claims from exam 3, which is development data, over the real OCR text. Five claims that had gone to an officer only because of their layout were then decided correctly. The others stayed with an officer or were already right. When the transcript hid a forged total, neither of the two forged claims was approved.
+
 ## Live SOAP sandbox
 
 On 22 Dec one synthetic claim went from upload to a named officer's decision to the real sandbox. The first submit was cut off by the network and retried with the same request ID. We then deleted our receipt and recovered. The sandbox returned the same reference each time, so one decision exists. It reconciled on status, reference and amount.
@@ -113,8 +117,8 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, event log and 72 tests. | No tamper-proof log store. |
-| Bonus · up to 30 | Claim-scoped questions work in the browser. Compose configuration validated. | Containers never run. Hindi handwriting not built. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 92 tests. | No tamper-proof log store. |
+| Bonus · up to 30 | Claim-scoped questions work in the browser. The image builds and starts in CI. | The full Compose check failed its first run on an empty password in the check itself. Fixed, not yet rerun. Hindi handwriting not measured. |
 
 ## How to repeat this
 

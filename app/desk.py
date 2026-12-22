@@ -24,7 +24,7 @@ from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageDraw
 from sqlalchemy import func, select, update
 
-from app import config
+from app import chat, config
 from app.database import SessionFactory
 from app.files import MAX_BATCH, MAX_FILE
 from app.jobs import enqueue, log
@@ -48,6 +48,7 @@ templates.env.globals.update(
         ingest="Reading pages",
         policy="Core lookup",
         llm="Clause reader",
+        vision="Second reading",
         rules="Rules and checks",
         download="Downloading files",
     ),
@@ -244,7 +245,11 @@ def detail(request, key, question=""):
             earlier=earlier,
             refresh=job.status in ("queued", "processing") or job.sync == "Pending",
             question=question,
-            reply=answer(job, question) if question and job.trace else None,
+            reply=(
+                chat.grounded(job.trace, job.result, question) or answer(job, question)
+            )
+            if question and job.trace
+            else None,
             writes=config.SOAP_WRITES and job.channel != "eval",
         ),
     )

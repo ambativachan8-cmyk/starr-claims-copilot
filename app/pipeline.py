@@ -1,5 +1,6 @@
 """Same path for local uploads, hidden URL jobs and the offline evaluator."""
 
+import copy
 import hashlib
 import os
 import subprocess
@@ -13,7 +14,8 @@ from app.extract import combine, read_document
 from app.pages import render
 from app.rules import adjudicate, wording
 from app.files import MAX_BATCH, MAX_FILE
-from app.clauses import interpret
+from app import vision
+from app.clauses import SPENT, cost_inr, interpret
 
 
 READERS = min(4, os.cpu_count() or 1)
@@ -35,6 +37,7 @@ def read_safely(page):
 
 
 def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
+    SPENT.clear()
     times = {}
     start = perf_counter()
     unreadable = []
@@ -53,7 +56,7 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
             raise ValueError("Page limit")
     if not pages:
         raise ValueError("No readable page")
-    docs = []
+    docs, images = [], []
     # Tesseract runs as a separate process per page, so threads give real parallelism.
     # The slow core lookup shares the wait instead of adding to it.
     with ThreadPoolExecutor(READERS + 1) as pool:
@@ -64,6 +67,7 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
                 unreadable.append(f"File {file_index}, page {number} could not be read")
             progress(f"Read page {len(docs) + 1} of {len(pages)}")
             save_image(len(docs), jpeg)
+            images.append(jpeg)
             digest = hashlib.sha256(jpeg).hexdigest()
             doc.update(file=file_index, number=number, digest=digest)
             docs.append(doc)
@@ -73,7 +77,25 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
         progress("Checking membership")
         member, times["policy"] = membership.result()
     start = perf_counter()
+    first = copy.deepcopy(docs)
     bundle = combine(docs, member, prior)
+    times["vision"] = 0
+    if config.VISION_ENABLED and (bundle["issues"] or bundle["flags"]):
+        # Before asking an officer or accusing anyone, read the pages a second way.
+        progress("Reading the pages again")
+        copies = {doc["page"] for doc in docs if "copy_of" in doc}
+        unique = [doc for doc in first if doc["page"] not in copies]
+        again, times["vision"] = timed(lambda: vision.read_again(unique, images))
+        if again:
+            docs, before = first, bundle["flags"]
+            bundle = combine(docs, member, prior)
+            bundle["notes"].append(
+                f"{again} page(s) were read again by the vision model"
+            )
+            for flag in set(before) - set(bundle["flags"]):
+                bundle["notes"].append(
+                    "Second reading cleared: " + flag.replace("_", " ")
+                )
     bundle["issues"] += unreadable
     try:
         policy = wording(config.POLICIES, member["Plan"]) if member else None
@@ -82,6 +104,6 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
     progress("Reading policy clauses")
     reading, times["llm"] = timed(lambda: interpret(bundle, policy))
     result, trace = adjudicate(bundle, member, policy, reading)
-    times["rules"] = perf_counter() - start - times["llm"]
-    trace.update(docs=docs, times=times)
+    times["rules"] = perf_counter() - start - times["llm"] - times["vision"]
+    trace.update(docs=docs, times=times, model_inr=cost_inr())
     return result, trace, bundle["bill_keys"]

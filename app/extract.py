@@ -717,6 +717,11 @@ def combine(docs, member, prior_bills):
             normalize(i["value"]) != winner for i in items
         ):
             issues.append("Conflicting " + key)
+        if key in ("admission_date", "discharge_date", "diagnosis") and all(
+            i.get("unseen") for i in items if normalize(i["value"]) == winner
+        ):
+            # Only the vision model could read it, for example in handwriting.
+            issues.append(f"Confirm the {key.replace('_', ' ')} on the page")
     fields = {
         key: chosen.get(key, {}).get("value")
         for key in ("patient_name", "admission_date", "discharge_date", "diagnosis")

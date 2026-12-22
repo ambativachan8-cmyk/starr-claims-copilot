@@ -30,6 +30,8 @@ flowchart LR
     D --> L[Local clause reader]
     O --> L
     L -->|suggestion only| R
+    R -->|doubt or accusation| V[Vision model reads the pages again]
+    V -->|only what OCR text and arithmetic support| R
     R --> Q
     Q --> G[GET status URL]
     Q --> H[Desk and highlighted pages]
@@ -65,6 +67,20 @@ A fingerprint covers the code version, channel, claim, policy, network and order
 3. **The printed total is a checksum.** A bill that adds up was read correctly. One that does not is read again at other sizes. A forged total never adds up, so it survives as evidence. The same sum finds the table in a strange layout. When a column of numbers adds up to the total printed below it, those rows are the bill.
 4. **Readings vote only when none is complete.** Each bill line takes the amount most readings agree on. The printed total still has to confirm the result.
 5. **Failing to read is never an accusation.** A garbled name or age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
+
+## The second reading
+
+A claim with open questions or a fraud flag gets its pages read again by a vision model before an officer sees it. The model only copies the page. Code then decides what to believe.
+
+| What the model says | What code does |
+|---|---|
+| A value that is also in the OCR text | Believes it. Two independent readers saw it |
+| Bill lines that add up to a total OCR also saw | Believes them |
+| Lines that miss a total both readers saw, with every amount seen twice | Flags a forged total |
+| A total that OCR did not see, or a different story from a bill OCR read completely | Keeps the first reading |
+| A value only the model saw, such as handwriting | Shows it, and an officer confirms it |
+
+A forged total therefore cannot be tidied away by a helpful model. If the model is down, the first reading stands. The feature is off until a hosted model in an Indian region is configured, and it has not been scored on real model output yet.
 
 ## Explain the money
 
@@ -105,9 +121,10 @@ The clauses we cite match the client's `policy_clauses` on all 20. We also cite 
 - [Zeep](https://github.com/mvantellingen/python-zeep) normally binds a WSDL. The organizer returns prose even at /?wsdl. The adapter builds SOAP 1.1 elements, parses with defusedxml, retries transient faults and transport failures with backoff, refreshes before 25 calls or five minutes and reauthenticates on expiry. Permanent errors stop. A lost response reuses the same action ID. A mismatch requires human follow-up.
 - Python fractions make rounding inspectable. The clause reader reads every limit out of the policy wording with an exact quote, and suggests a treatment for an expense no rule recognises. Code drops a quote that is not in the PDF, a number the quote does not contain and a unit that does not fit. The limits are read once per wording and saved.
 - Two checks watch the policy. Plain code sends the claim to an officer when a rule's number is no longer printed in its clause. The model catches what that cannot, such as two limits swapped, and says what the clause now means. Its disagreement is shown but does not stop claims, because one wrong reading would stop every claim on that plan. An unknown expense always goes to an officer.
-- The model's opinion on which waiting period fits a diagnosis was removed on 22 Dec. It disagreed with the rule on 19 of 40 diagnoses and was wrong each time. - No patient identity reaches the model. Chat returns a matching source row or refuses unsupported queries. It performs no cross-claim retrieval.
+- The model's opinion on which waiting period fits a diagnosis was removed on 22 Dec. It disagreed with the rule on 19 of 40 diagnoses and was wrong each time. 
+- The clause reader never receives patient identity. The second reading and the chat do, because they work on the claim's own pages, so both need a model that runs in India. Chat sees one claim only. With a hosted model it must name the evidence it used, and code drops an answer whose numbers are not in that evidence. Otherwise it returns a matching source row or refuses.
 - FastAPI, SQLite and an in-process worker simplify a solo pilot. One process only. Restart requeues processing rows. A second instance could reclaim an active job. Do not scale replicas without expiring leases, a concurrent invoice index, shared private storage and PostgreSQL transaction tests. Use [Playwright](https://github.com/microsoft/playwright) for browser checks outside the service.
-- The original Fly settings were insufficient evidence of data locality or capacity. The local-only launch avoids publishing the desk. Docker Compose targets an India-controlled host.
+- One Compose stack on one server in an Indian region. No managed platform sits between the claims and the client.
 
 ## Rollout and India-only controls
 

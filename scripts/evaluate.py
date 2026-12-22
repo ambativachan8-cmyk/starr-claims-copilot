@@ -18,7 +18,7 @@ def evaluate(pack, count, snapshots=None):
     predictions = {}
     owners = {}
     times = defaultdict(list)
-    audit = []
+    audit, costs = [], []
     for row in json.loads((pack / "claims_index.json").read_text())[:count]:
         key = row["claim_id"]
 
@@ -40,6 +40,7 @@ def evaluate(pack, count, snapshots=None):
         )
         assert all(code in trace["policy"]["clauses"] for code in trace["needed"])
         predictions[key] = result
+        costs.append(trace["model_inr"])
         audit.append(
             [
                 key,
@@ -62,7 +63,7 @@ def evaluate(pack, count, snapshots=None):
         },
         policy_source="snapshot" if snapshots else "SOAP",
         llm_enabled=config.LLM_ENABLED,
-        variable_api_inr=0,
+        model_inr_per_claim=round(statistics.mean(costs), 3),
         review=audit,
     )
     return results

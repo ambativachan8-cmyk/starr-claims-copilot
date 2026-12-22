@@ -29,3 +29,11 @@ SOAP_WRITE_LIMIT = int(os.getenv("SOAP_WRITE_LIMIT") or "25")
 LOCAL_FIXTURES = os.getenv("LOCAL_FIXTURES", "") if not PUBLIC_BASE_URL else ""
 READER_URL = os.getenv("READER_URL") or "http://127.0.0.1:8091"
 LLM_ENABLED = os.getenv("LLM_ENABLED", "false").lower() == "true"
+# A hosted reader needs a model name and a key. The local one needs neither.
+READER_MODEL = os.getenv("READER_MODEL", "")
+READER_KEY = os.getenv("READER_KEY", "")
+# Only for a model that can see. It gives doubtful pages a second reading.
+VISION_ENABLED = os.getenv("VISION_ENABLED", "false").lower() == "true"
+# Rupees per million tokens, so every claim can report what it cost.
+READER_INPUT_INR = float(os.getenv("READER_INPUT_INR") or "0")
+READER_OUTPUT_INR = float(os.getenv("READER_OUTPUT_INR") or "0")

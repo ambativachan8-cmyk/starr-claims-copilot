@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% macro source(item,label) -%}
-{% if item is defined and item is not none %}<a class="source" href="/review/{{job.id}}/page/{{item.page}}?row={{item.row}}" data-p="{{item.page}}" data-row="{{item.row}}" data-y="{{t.docs[item.page].rows[item.row].y}}" title="File {{t.docs[item.page].file}}, page {{t.docs[item.page].number}} · OCR {{t.docs[item.page].rows[item.row].confidence}}%">{{label}} <sup>p{{item.page+1}}</sup></a>{% else %}{{label}}{% endif %}
+{% if item is defined and item is not none %}<a class="source" href="/review/{{job.id}}/page/{{item.page}}?row={{item.row}}" data-p="{{item.page}}" data-row="{{item.row}}" data-y="{{t.docs[item.page].rows[item.row].y}}" title="File {{t.docs[item.page].file}}, page {{t.docs[item.page].number}} · {% if t.docs[item.page].rows[item.row].model %}Read by the vision model{% else %}OCR {{t.docs[item.page].rows[item.row].confidence}}%{% endif %}">{{label}} <sup>p{{item.page+1}}</sup></a>{% else %}{{label}}{% endif %}
 {%- endmacro %}
 {% block content %}
 <a href="/">‹ Queue</a>
@@ -53,7 +53,7 @@
 <p>Core · {{job.sync}}{% if not writes %} · Sending is switched off{% endif %}</p>
 {% if job.receipt %}<pre>{{job.receipt|tojson(indent=2)}}</pre>{% endif %}</section>
 <section><h2>Activity</h2>{% for e in events %}<p><small>{{e.at|india}} · {{e.actor|title}}</small>{{e.message}}</p>{% endfor %}
-<details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{stages[step]}} · {{seconds|round(2)}} s</p>{% endfor %}</details></section>
+<details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{stages[step]}} · {{seconds|round(2)}} s</p>{% endfor %}<p>Model cost · ₹{{'%.2f'|format(t.model_inr or 0)}}</p></details></section>
 </div>
 <aside id="evidence">
 <section><div class="top"><h2>Source pages</h2><a id="original" target="_blank" rel="noopener" href="/review/{{job.id}}/page/0">Full size ↗</a></div>
@@ -66,7 +66,7 @@
 </section>
 <section id="ask"><form method="post" action="/review/{{job.id}}/ask#ask"><label>Ask this claim</label>
 <div class="top"><input name="question" value="{{question}}" placeholder="Why was the payout reduced?" maxlength="180" required aria-label="Question"><button>Ask</button></div></form>
-{% if reply %}<p class="note">{{source(reply.source,reply.text)}}</p>{% endif %}</section>
+{% if reply %}<p class="note">{% if reply.sources is defined %}{{reply.text}}{% for s in reply.sources %}<br><small>{{source(s,s.text)}}</small>{% endfor %}{% for quote in reply.quotes %}<br><small>{{quote}}</small>{% endfor %}{% else %}{{source(reply.source,reply.text)}}{% endif %}</p>{% endif %}</section>
 </aside></div>
 {% endif %}
 {% endblock %}
