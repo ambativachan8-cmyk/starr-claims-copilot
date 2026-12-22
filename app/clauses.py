@@ -16,7 +16,7 @@ from hashlib import sha256
 import httpx
 
 from app import config
-from app.rules import limits_in_use
+from app.rules import limits_in_use, rupees
 from app.vocabulary import expense
 
 TREATMENTS = {
@@ -152,6 +152,14 @@ def read_limit(subject, text):
     return dict(value=value, quote=quote)
 
 
+def shown(subject, value):
+    """1 becomes 1%, 40000 becomes ₹40,000 and 30 becomes 30 days."""
+    units = LIMIT_UNITS[subject]
+    if "rupees" in units and value > 100:
+        return rupees(value)
+    return f"{value}%" if "percent" in units else f"{value} {units[0]}"
+
+
 def read_wording(policy):
     """Read each limit once per policy wording and keep the result beside the claims."""
     rules = limits_in_use(policy["plan"])
@@ -164,11 +172,11 @@ def read_wording(policy):
     for subject, (code, held) in rules.items():
         clause = policy["clauses"][code]
         found = read_limit(subject, clause["text"])
-        limits.append(
-            dict(
-                subject=subject, code=code, page=clause["page"], held=held, found=found
-            )
-        )
+        limit = dict(subject=subject, code=code, page=clause["page"])
+        limit.update(held=held, rule=shown(subject, held), found=found)
+        if found:
+            limit["model"] = shown(subject, found["value"])
+        limits.append(limit)
     saved.write_text(json.dumps(limits), encoding="utf8")
     return limits
 

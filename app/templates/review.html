@@ -36,9 +36,9 @@
 <div class="note"><b>Clause reader</b> · {{t.interpretation.state}}
 {% for item in t.interpretation.readings %}<p>{{source(item,item.subject)}} · {{item.answer}} <a href="#c{{item.code}}">§{{item.code}}</a> · Needs your confirmation</p>{% endfor %}
 {% if t.interpretation.limits %}<details><summary>How the model read this policy</summary>
-<div class="scroll"><table><thead><tr><th>Limit & words quoted</th><th class="num">Model</th><th class="num">Rule</th></tr></thead><tbody>
-{% for l in t.interpretation.limits %}<tr><td>{{l.subject}} · §{{l.code}} p{{l.page}}<small>{% if l.found %}“{{l.found.quote}}”{% else %}No exact quote found, so the reading was dropped{% endif %}</small></td><td class="num">{{l.found.value if l.found else '—'}}{{' · differs' if l.found and l.found.value!=l.held}}</td><td class="num">{{l.held}}</td></tr>{% endfor %}
-</tbody></table></div><small>The rules decide the amount. A difference here is for an officer to raise, and a rule whose number has left the policy always stops the claim.</small></details>{% endif %}</div>
+<table><thead><tr><th>Limit & words quoted</th><th class="num">Rule in use</th></tr></thead><tbody>
+{% for l in t.interpretation.limits %}<tr><td>{{l.subject}} · §{{l.code}} p{{l.page}}<small>{% if l.found %}“{{l.found.quote}}”{% else %}No exact quote found, so the reading was dropped{% endif %}</small></td><td class="num">{{l.rule}}<small>{% if not l.found %}Not confirmed{% elif l.found.value==l.held %}Model agrees{% else %}Model reads {{l.model}}{% endif %}</small></td></tr>{% endfor %}
+</tbody></table><small>The rules decide the amount. A difference here is for an officer to raise, and a rule whose number has left the policy always stops the claim.</small></details>{% endif %}</div>
 {% if t.policy %}<small>{{t.policy.file}}</small>
 {% for code,citation in t.policy.clauses.items() if code in t.needed or code in t.interpretation.readings|map(attribute='code') %}<article id="c{{code}}"><b>§{{code}} · p{{citation.page}}</b> {{citation.text}}</article>{% endfor %}
 <details><summary>Wording fingerprint</summary><small>{{t.policy.sha256}}</small></details>{% endif %}</section>
