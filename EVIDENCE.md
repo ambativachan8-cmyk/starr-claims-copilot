@@ -89,9 +89,24 @@ We wrote 242 admissions in words the policy does not use, such as "TKR left", "N
 - The first independent agent proved that our first version could reject valid claims, such as gall stones with kidney failure. The second found that a surgery only planned, or known from years ago, could still be rejected if the model slipped. Now a waiting period rejects a claim only when both readers agree and the treatment is named as given now.
 - It takes about 2.5 seconds and ₹0.05 a claim.
 
-## The second reading, before any real model
+## With and without the hosted model
 
-This tests our acceptance rules and says nothing about a model's accuracy. We gave the rules perfect transcripts of nine hard claims from exam 3, which is development data, over the real OCR text. Five claims that had gone to an officer only because of their layout were then decided correctly. The others stayed with an officer or were already right. When the transcript hid a forged total, neither of the two forged claims was approved.
+The same 218 made-up claims, on build `37e0343`, with Qwen3-VL-235B in Mumbai. These sets guided earlier fixes, so this compares two settings and does not predict new claims.
+
+| Set | Decisions, rules only | Decisions, with model | Payable exact, rules only | Payable exact, with model | Fraud named, rules only | Fraud named, with model |
+|---|---:|---:|---:|---:|---:|---:|
+| Exam 1 | 48/48 | 48/48 | 46/48 | 46/48 | 12/12 | 12/12 |
+| Exam 2 | 38/40 | 38/40 | 38/40 | 39/40 | 8/8 | 8/8 |
+| Exam 3 | 32/40 | 38/40 | 36/40 | 40/40 | 6/8 | 8/8 |
+| Exam 4 | 58/60 | 60/60 | 59/60 | 60/60 | 10/10 | 10/10 |
+| Exam 5a | 30/30 | 30/30 | 30/30 | 30/30 | 5/5 | 5/5 |
+| **All** | **206/218** | **214/218** | **209/218** | **215/218** | **41/43** | **43/43** |
+
+- No wrong approval, wrong rejection or false fraud flag in either setting. All four remaining misses went to an officer. Two amounts in exam 1 are off by ₹1 and ₹3.
+- Extracted fields went from 1,065 to 1,078 of 1,090.
+- The gain is almost all in exam 3, the unfamiliar hospital designs. Ordinary layouts gain nothing.
+- The model is not perfectly repeatable. Exam 3 scored 39 on two earlier runs. SEA008 went to an officer this time and was approved when run again.
+- A page took a median of about 4 s and a 95th percentile of 10 to 13 s. The treatment check adds about 3 s to each claim. Both cost about ₹0.11 a claim over the 178 claims of exams 1, 2, 4 and 5a.
 
 ## Live SOAP sandbox
 
@@ -114,7 +129,7 @@ Limited to two processor threads, as on a small server, the service and its page
 
 ## Time and cost
 
-Measured early on 22 Dec, before the later parser changes and while the model still read every diagnosis. The model now runs only for expenses no rule recognises, and none of the 60 organizer claims has one.
+Measured early on 22 Dec, before the later parser changes and while the model still read every diagnosis. This is the local model, which now runs only for expenses no rule recognises, and none of the 60 organizer claims has one.
 
 | Step, 60 claims, saved policy lookups | Mean seconds | p95 seconds |
 |---|---:|---:|
@@ -124,7 +139,7 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | End to end | 2.78 | 7.50 |
 
 - Live sandbox lookup has a median of 5.2 s and a maximum of 13.5 s. It runs beside page reading. Two claims sent over HTTP during a 60-claim backfill finished in 11.6 s and 9.3 s.
-- Metered fees are ₹0 per claim, because OCR and the model run locally. Hosting is not bought, so its cost is unknown. At rollout add monthly hosting divided by completed claims, plus review time × wage.
+- Metered fees are ₹0 per claim with the local model and about ₹0.11 with the hosted one. Hosting is not bought yet, and [about $66 a month](docs/HOSTING.md) is an estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
 - One laptop, one run at a time. This is not a capacity test.
 
 ## Rubric
