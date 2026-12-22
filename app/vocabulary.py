@@ -69,7 +69,7 @@ EXPENSES = [
 ]
 
 # "Acute kidney injury" is an illness, not an accident.
-ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
+ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bslipped (?:in|on|at|from|and|while)\b|\bgir ga?y|#\s?(?:nof|neck|shaft|femur|tibia|fibula|radius|ulna|humerus|clavicle|hip|rib|ankle|wrist|patella)\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
 # A signature line repeats the hospital's name, as in "For Satguru Trauma Centre".
 INSTITUTION = r"\b[a-z]+(?:\W+\w+)?\W+(?:centre|center|clinic|institute)\b|\b(?:trauma|accident|burns?|fracture|stone|cosmetic)\W+hospital\b"
 # Care that clause 5.2 never covers.
@@ -84,6 +84,8 @@ SPECIFIC_WAIT = "|".join(
         r"inguinal hernia|inguinal hernio",
         r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
         r"hysterectomy|\bndvh\b|\btah\b|\btlh\b|\blavh\b|removal of (?:the )?(?:uterus|womb)",
+        r"(?:bach+e?dani|garbhashay|बच्चेदानी|गर्भाशय) (?:\S+ )?(?:nikal|निकाल)",
+        r"(?:gurde|gurda|गुर्दे|गुर्दा) (?:ki|mein|me|की|में) (?:pathri|पथरी)",
         rf"\b(?:kidney|renal|ureter\w*) {SIDE}(?:stone|calcul)",
         rf"\b(?:stones?|calcul(?:us|i)) (?:(?:in|of|at) )?{SIDE}(?:kidney|ureter)",
         r"nephrolith|urolith|\bpcnl\b|\brirs\b|\bursl\b",
@@ -91,9 +93,14 @@ SPECIFIC_WAIT = "|".join(
 )
 # "Dengue, old TKR" and "renal stone ruled out" name a treatment that was not given now.
 HEDGED = (
-    rf"\b(?:post|s/p|old|past|previous|prior|h/o|history of|no|not|advised)[ /-]+(?:\w+[ /-]+){{0,2}}?(?:{SPECIFIC_WAIT})"
-    rf"|(?:{SPECIFIC_WAIT})[^.·]{{0,25}}\bruled out\b"
+    rf"\b(?:post|s/p|old|past|previous|prior|after|following|h/o|k/c/o|history of|known case of|no|not|advised)[ /-]+(?:\w+[ /-]+){{0,2}}?(?:{SPECIFIC_WAIT})"
+    rf"|(?:{SPECIFIC_WAIT})[^.,;·]{{0,30}}\b(?:ruled out|planned|scheduled|advised|deferred|postponed|ago|in (?:19|20)\d\d)\b"
 )
+
+
+def treats_listed(text):
+    """Whether a clause 3.2 treatment is named as being given now, and not only as history."""
+    return bool(re.search(SPECIFIC_WAIT, re.sub(HEDGED, " ", text, flags=re.I), re.I))
 
 
 # Printed words that OCR may damage, such as "Accomimouation" or "Froceaure:".

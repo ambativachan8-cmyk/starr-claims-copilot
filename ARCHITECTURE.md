@@ -88,9 +88,9 @@ Clause 3.2 makes five treatments wait 24 months, and clause 5.2 excludes cosmeti
 
 1. **Rules.** A word list with the common names and short forms gives the first answer, with or without a model.
 2. **Hosted model.** It writes the treatment in plain English, names the item on the clause's list or says none, and answers yes or no for accident and exclusion. It must quote the policy and the hospital record. Code drops a quote that is not really there, and runs the word list over the model's plain English as a second net.
-3. **Code compares them.** If they differ, the claim becomes a query that shows the officer both quotes. The model cannot reject a claim, approve one or change an amount.
+3. **Code compares them.** A waiting period rejects a claim only when both agree and the record does not call the treatment old or ruled out. If they differ, the claim becomes a query that shows the officer both quotes. The model cannot reject a claim alone, approve one or change an amount.
 
-A wrong model answer therefore costs an officer a look. It cannot cost the insurer or the patient money by itself. If the model is down, the rules carry on alone and the page says so.
+A wrong model answer therefore costs an officer a look. It cannot cost the insurer or the patient money by itself. If the model cannot be reached, a claim inside the 24 months goes to an officer, and older policies carry on with the rules. [Measured results](EVIDENCE.md#which-clause-a-treatment-falls-under).
 
 ## Explain the money
 
@@ -127,7 +127,7 @@ The clauses we cite match the client's `policy_clauses` on all 20. We also cite 
 
 ## Trade-offs and failure behavior
 
-- Local OCR stays. On unfamiliar hospital layouts the text was mostly read correctly and our parser was at fault. Hand-written parsing is therefore the known limit, and it fails towards an officer. The local 0.5B model was tried as a bill reader and copied 0 of 9 easy bills correctly, at 10 s each. The [second reading](#the-second-reading) answers that limit with a larger hosted model, and stays off until it passes its own blind test. Real handwriting is not claimed here.
+- Local OCR stays. On unfamiliar hospital layouts the text was mostly read correctly and our parser was at fault. Hand-written parsing is therefore the known limit, and it fails towards an officer. The local 0.5B model was tried as a bill reader and copied 0 of 9 easy bills correctly, at 10 s each. The [second reading](#the-second-reading) answers that limit with a larger hosted model, and [EVIDENCE.md](EVIDENCE.md) scores the same claims with and without it. Real handwriting is not claimed here.
 - [Zeep](https://github.com/mvantellingen/python-zeep) normally binds a WSDL. The organizer returns prose even at /?wsdl. The adapter builds SOAP 1.1 elements, parses with defusedxml, retries transient faults and transport failures with backoff, refreshes before 25 calls or five minutes and reauthenticates on expiry. Permanent errors stop. A lost response reuses the same action ID. A mismatch requires human follow-up.
 - Python fractions make rounding inspectable. The clause reader reads every limit out of the policy wording with an exact quote, and suggests a treatment for an expense no rule recognises. Code drops a quote that is not in the PDF, a number the quote does not contain and a unit that does not fit. The limits are read once per wording and saved.
 - Two checks watch the policy. Plain code sends the claim to an officer when a rule's number is no longer printed in its clause. The model catches what that cannot, such as two limits swapped, and says what the clause now means. Its disagreement is shown but does not stop claims, because one wrong reading would stop every claim on that plan. An unknown expense always goes to an officer.

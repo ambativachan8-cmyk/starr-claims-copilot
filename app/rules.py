@@ -15,11 +15,11 @@ from app.vocabulary import (
     ACCIDENT,
     CATARACT,
     EXCLUDED_CARE,
-    HEDGED,
     ICU,
     PAST,
     SPECIFIC_WAIT,
     expense,
+    treats_listed,
 )
 
 # Normal daily room cap (None = 1% SI), cataract per eye, co-pay percent, minimum age.
@@ -124,7 +124,7 @@ def second_opinion(care, denied, fields, clinical, member):
     at = date.fromisoformat(fields["admission_date"])
     start = date.fromisoformat(member["FirstPolicyStartDate"])
     waiting = at < start + relativedelta(months=LISTED_MONTHS)
-    if denied == "3.2" and re.search(HEDGED, clinical, re.I):
+    if denied == "3.2" and not treats_listed(clinical):
         # A past or doubtful mention must not reject a claim, whoever read it.
         return ["Check clause 3.2: the listed treatment may be past or ruled out"]
     if care is None:

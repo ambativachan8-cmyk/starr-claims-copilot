@@ -22,7 +22,7 @@ import httpx
 from app import config
 from app.aws_key import bearer
 from app.rules import limits_in_use, rupees
-from app.vocabulary import SPECIFIC_WAIT, expense
+from app.vocabulary import expense, treats_listed
 
 TREATMENTS = {
     "room": ("4.1", "Bed or ward rent, capped per day"),
@@ -279,7 +279,7 @@ def read_care(bundle, policy):
     # reads its plain English too, but that alone is a doubt and never confirms a denial.
     listed = quoted(answer["listed"], policy["clauses"]["3.2"]["text"])
     given = re.sub(r"\b(?:no|not|without)\b[^.]*", "", treatment, flags=re.I)
-    if listed or re.search(SPECIFIC_WAIT, given, re.I):
+    if listed or treats_listed(given):
         care["3.2"] = dict(policy=listed, record=treatment)
     return care
 

@@ -8,7 +8,7 @@ from app import clauses, config
 from app.core import Core, CoreFault
 from app.extract import combine
 from app.rules import adjudicate
-from app.vocabulary import SPECIFIC_WAIT
+from app.vocabulary import ACCIDENT, SPECIFIC_WAIT, treats_listed
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 
@@ -267,3 +267,22 @@ def test_listed_treatments_by_common_name():
         "Femoral hernia groin",
     ):
         assert not re.search(SPECIFIC_WAIT, words, re.I), words
+
+
+def test_a_past_or_planned_treatment_is_not_the_one_given_now():
+    for words in (
+        "Dengue, k/c/o B/L TKR 2018",
+        "CAD-TVD, cataract surgery planned next month · CABG",
+        "Vault prolapse following hysterectomy",
+        "Renal calculus ruled out on CT",
+    ):
+        assert re.search(SPECIFIC_WAIT, words, re.I) and not treats_listed(words), words
+    for words in ("k/c/o cataract · Phaco with IOL", "Old TKR left · TKR right"):
+        assert treats_listed(words), words
+
+
+def test_accidents_in_everyday_words():
+    for words in ("Slipped in bathroom, # NOF", "Seedhi se gir gaye", "# shaft femur"):
+        assert re.search(ACCIDENT, words, re.I), words
+    for words in ("Slipped disc L4-L5", "Bed # 12", "Fever with chills"):
+        assert not re.search(ACCIDENT, words, re.I), words

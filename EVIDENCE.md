@@ -72,17 +72,21 @@ The scores above are for the small local model. A hosted model, Qwen3-VL-235B on
 
 ## Which clause a treatment falls under
 
-We wrote 182 admissions in words the policy does not use, such as "TKR left", "NDVH", Hindi, and near misses such as a hip replacement or an old operation. The expected answers came from the policy text before any model saw them. An independent agent wrote 60 of them to break the code. In 81 of the 182, paying automatically would be wrong inside the 24-month wait, because clause 3.2 or 5.2 covers the treatment.
+We wrote 242 admissions in words the policy does not use, such as "TKR left", "NDVH", Hindi, and near misses such as a hip replacement or an old operation. The expected answers came from the policy text before any model saw them. Two independent agents wrote 120 of them, the second without seeing our code. In 109 of the 242, paying automatically inside the 24-month wait would be wrong, because clause 3.2 or 5.2 covers the treatment.
 
-| Reader | Caught, of 81 | Sent to an officer without need, of 101 |
-|---|---:|---:|
-| Our word list on 22 Dec, morning | 14 | 3 |
-| Our word list, widened the same day | 34 | 3 |
-| Widened list and the hosted model | 78 | 10 |
+**First attempts by the model, before that set changed anything:** 27/30, 29/32, 25/30, 28/30, 51/60 and 53/60. The last is the only one written blind and scored on a frozen build, `f174d8f`. It missed 1 of 28 covered treatments, a hysterectomy written in Hindi with English letters.
 
-- First attempts, before anything was tuned on that set, were 27/30, 29/32, 25/30, 28/30 and, on the independent 60, 51/60. The table shows the frozen code on the same sets, so it is a regression result.
-- The three misses are a Hindi phrase for hysterectomy, "NDVH", which it caught on other runs and which the word list now knows, and a lens removal that never says cataract.
-- The independent agent also proved that our first version could reject valid claims, such as gall stones with kidney failure. Now a waiting period rejects a claim only when both readers agree and the record does not call the treatment old or ruled out. All 20 of its trap cases end with a payment or an officer.
+**The desk after the fixes, on the same 242.** This is a regression result. Two runs gave the same totals.
+
+| Reader | Caught, of 109 | Sent to an officer without need, of 133 | Valid claims rejected |
+|---|---:|---:|---:|
+| Our word list on 22 Dec, morning | 21 | 7 | not separated |
+| Our word list now | 55 | 8 | |
+| Word list and hosted model | 108 | 13 | 0 |
+
+- The remaining miss is a lens removal whose record never says cataract.
+- The model is not perfectly repeatable. Between runs one or two cases change.
+- The first independent agent proved that our first version could reject valid claims, such as gall stones with kidney failure. The second found that a surgery only planned, or known from years ago, could still be rejected if the model slipped. Now a waiting period rejects a claim only when both readers agree and the treatment is named as given now.
 - It takes about 2.5 seconds and ₹0.05 a claim.
 
 ## The second reading, before any real model
@@ -134,8 +138,8 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 124 tests. | No tamper-proof log store. |
-| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Hindi handwriting not measured. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 126 tests. | No tamper-proof log store. |
+| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Real handwriting is not measured. |
 
 ## How to repeat this
 
