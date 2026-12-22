@@ -147,8 +147,8 @@ def real_words(rows):
 
 def read_page(gray, erase=True):
     gray = even_light(gray)
-    best = ocr(gray, erase)
-    if real_words(best[0]) < 8:
+    upright = best = ocr(gray, erase)
+    if real_words(upright[0]) < 8:
         # A photo taken sideways or upside down. Keep whichever turn reads best.
         for turns in (1, 3, 2):
             turned = np.rot90(gray, turns)
@@ -156,7 +156,8 @@ def read_page(gray, erase=True):
             scale = min(1450 / width, 2200 / height)
             attempt = ocr(cv2.resize(turned, None, fx=scale, fy=scale), erase)
             best = max(best, attempt, key=lambda read: real_words(read[0]))
-    return best
+    # A page in Hindi reads badly every way up. One lucky word must not turn it over.
+    return best if real_words(best[0]) >= 8 else upright
 
 
 def ocr(gray, erase=True):

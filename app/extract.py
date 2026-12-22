@@ -254,10 +254,26 @@ def parse(rows, page):
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
         numbers = part.groups() if part else (1, 1)
         doc["part"], doc["pages"] = (int(re.sub(r"\D", "1", str(n))) for n in numbers)
+        drop_summary(doc)
         prove_table(doc)
         if skipped_row(doc) and ("total" not in doc or mismatch(doc)):
             doc["issues"].append(UNREADABLE)
     return doc
+
+
+def drop_summary(doc):
+    """A tax invoice prints "Taxable value" and "GST" under rows that already include them.
+    When the rows above add up to the total, what follows repeats money."""
+    if "total" not in doc:
+        return
+    total, running = Decimal(str(doc["total"]["amount"])), Decimal(0)
+    for count, line in enumerate(doc["lines"], 1):
+        running += Decimal(str(line["amount"]))
+        rest = doc["lines"][count:]
+        if count > 2 and rest and running == total:
+            if all(expense(extra["label"]) == "unknown" for extra in rest):
+                doc["lines"] = doc["lines"][:count]
+            return
 
 
 def prove_table(doc):
@@ -371,7 +387,7 @@ def read_bill_row(doc, text, source, in_table):
             doc["total"] = dict(
                 label=label, amount=float(amount), carried=True, **source
             )
-        return in_table
+        return True  # Only a table has subtotals, even when its heading was unreadable.
     # A total row may repeat its amount under Gross, Discount and Net columns.
     words = re.sub(r"[\s\d.,]+$", "", label)
     known = expense(label) != "unknown"
@@ -556,6 +572,9 @@ def read_document(image, page):
     doc, jpeg = reads[-1]
     if doc["kind"] == "bill":
         doc["reads"] = attempts
+    # What OCR saw at the other sizes still counts as seen when a model reads the page.
+    others = [read["rows"] for read, _ in reads if read is not doc]
+    doc["elsewhere"] = [row["text"] for rows in others for row in rows]
     return doc, jpeg
 
 
@@ -569,6 +588,13 @@ def one_stroke(serial):
     return re.sub(r"(.)\1+", r"\1", lookalike(serial))
 
 
+def same_rows(first, second):
+    """As many rows, and at least half of the amounts equal. A blurred copy loses a few."""
+    ours, theirs = (Counter(line["amount"] for line in b["lines"]) for b in (first, second))
+    shared = (ours & theirs).total()
+    return ours.total() == theirs.total() and shared * 2 >= ours.total()
+
+
 def join_bills(docs):
     """Count each invoice once: drop repeated pages, append continuation pages."""
     bills, issues = {}, []
@@ -579,7 +605,11 @@ def join_bills(docs):
         if serial.isdigit():
             # Bare serial numbers repeat across hospitals. Scope them to the letterhead.
             serial = normalize(doc["rows"][0]["text"]) + serial
-        unfinished = [key for key, bill in bills.items() if not bill["total"]]
+        unfinished = [
+            key
+            for key, bill in bills.items()
+            if not bill["total"] or bill["total"].get("carried")
+        ]
         if serial not in bills and doc.get("part", 1) > 1 and len(unfinished) == 1:
             # "Sheet 2 of 2" belongs to the only unfinished bill, whatever its number says.
             serial = unfinished[0]
@@ -587,11 +617,12 @@ def join_bills(docs):
             issues.append("Verify bill number")
             serial = doc.get("digest", str(doc["page"]))
         if serial not in bills and doc.get("total"):
-            # The same total over as many rows is one bill photographed twice, whatever
-            # number we read. Paying twice is worse than asking which number is right.
+            # The same amounts are one bill photographed twice, whatever number we read.
+            # Paying twice is worse than asking which number is right. Two invoices can
+            # share a total by chance, but then their rows differ.
             for key, seen in bills.items():
                 same = (seen["total"] or {}).get("amount") == doc["total"]["amount"]
-                if same and len(seen["lines"]) == len(doc["lines"]):
+                if same and same_rows(seen, doc):
                     if one_stroke(serial) != one_stroke(key):
                         issues.append(
                             "Two bills with the same total but different numbers"
@@ -671,7 +702,7 @@ def check_identity(docs, member, admission):
     ages = [
         int(doc["observations"]["age"]["value"])
         for doc in docs
-        if "age" in doc["observations"]
+        if "age" in doc["observations"] and not doc["observations"]["age"].get("unseen")
     ]
     if member and admission:
         born = date.fromisoformat(member["DateOfBirth"])
@@ -700,9 +731,12 @@ def check_identity(docs, member, admission):
         else:
             mismatched = True
     for doc in docs:
-        born = doc["observations"].get("dob", {}).get("value")
+        item = doc["observations"].get("dob", {})
+        born = item.get("value")
         # A birth date after admission is a misread label, not another person.
         if member and born and (not admission or born < admission):
+            if item.get("unseen"):
+                continue
             mismatched |= born != member["DateOfBirth"]
     return mismatched, notes
 
@@ -715,6 +749,11 @@ def story(doc):
     start = min((item["row"] for item in doc["observations"].values()), default=0)
     text = " · ".join(row["text"] for row in doc["rows"][start:])
     return re.sub(INSTITUTION, "", text, flags=re.I)
+
+
+def only_model(*items):
+    """A model can invent a date or an age. It may raise a question, never an accusation."""
+    return any(item.get("unseen") for item in items)
 
 
 def combine(docs, member, prior_bills):
@@ -781,7 +820,12 @@ def combine(docs, member, prior_bills):
     if admission and discharges:
         possible = [i for i in discharges if i["value"] >= admission]
         impossible = [i for i in discharges if i["value"] < admission]
-        if impossible:
+        if impossible and only_model(chosen["admission_date"], *impossible):
+            issues.append("Confirm the dates, which only the model could read")
+            if possible:
+                chosen["discharge_date"] = possible[0]
+                fields["discharge_date"] = possible[0]["value"]
+        elif impossible:
             flags.add("impossible_dates")
             repair_discharge(fields, chosen, notes, possible, impossible, bills)
         elif len({i["value"] for i in possible}) > 1:
@@ -803,7 +847,10 @@ def combine(docs, member, prior_bills):
         if admission and admission < max(
             member["DateOfBirth"], member["FirstPolicyStartDate"]
         ):
-            flags.add("impossible_dates")
+            if only_model(chosen["admission_date"]):
+                issues.append("Confirm the dates, which only the model could read")
+            else:
+                flags.add("impossible_dates")
     else:
         issues.append("Core membership unavailable")
     mismatched, identity_notes = check_identity(docs, member, admission)

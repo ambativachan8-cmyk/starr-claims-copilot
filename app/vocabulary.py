@@ -42,6 +42,7 @@ TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|pay
 # Money already paid or given up. It is not an expense, and an officer must see it.
 REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
 DEDUCTION = rf"advance|\bless\b|deposit|{REDUCTION}"
+# A tax summary repeats money already in the rows. Arithmetic decides, see drop_summary.
 SUBTOTAL = r"carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
@@ -51,8 +52,8 @@ ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
 EXCLUDED_ITEMS = {
     "admission kit": r"admission kit",
     "toiletries": r"toiletr",
-    "attendant charges": r"attendant",
-    "diet charges for attendant": r"attendant",
+    "attendant charges": r"attend[ae]nt|attender|bystander",
+    "diet charges for attendant": r"attend[ae]nt|attender|bystander",
     "documentation charges": r"documentation",
     "gloves": r"gloves",
     "telephone charges": r"telephone",
@@ -64,7 +65,7 @@ EXPENSES = [
     # Goods stay goods wherever they were used, as in "Pharmacy - OT issues".
     (
         "covered",
-        r"^(?!.*(?:non-?\s?medical|attendant|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
+        r"^(?!.*(?:non-?\s?medical|attend[ae]nt|attender|bystander|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
     ),
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     (
@@ -73,7 +74,11 @@ EXPENSES = [
     ),
     (
         "covered",
-        r"pharma|medicin|drug|implant|\blens\b|stent|\bmesh\b|prosthe|consum|disposabl|diagnos|patholog|sonograph|endoscop|angiogra|investig|\blab|radiolog|x-?ray|\bscan|\bmri\b|ultraso|blood|syringe|cannula|infusion|\biv\b|dressing|oxygen|\b(?:inj|tab|cap|syp|syrup)\b|\btests?\b|electrolyte|\b(?:ct|ecg)\b|\becho|\bculture|microbiolog|ha?ematolog|biochem|serolog|\b(?:usg|hrct|cect|ncct|abg|eeg|tmt)\b|doppler|mammogra|biops|inject|catheter|sutur|nebuli[sz]|\bplates?\b|\bscrews?\b|\burine\b",
+        r"pharma|medicin|drug|implant|\blens\b|stent|\bmesh\b|prosthe|consum|disposabl|diagnos|patholog|sonograph|endoscop|angiogra|investig|\blab|radiolog|x-?ray|\bscan|\bmri\b|ultraso|blood|syringe|cannula|infusion|\biv\b|dressing|oxygen|\b(?:inj|tab|cap|syp|syrup)\b|\btests?\b|electrolyte|\b(?:ct|ecg)\b|\becho|\bculture|microbiolog|ha?ematolog|biochem|serolog|\b(?:usg|hrct|cect|ncct|abg|eeg|tmt)\b|doppler|mammogra|biops|inject|catheter|sutur|nebuli[sz]|\bplates?\b|\bscrews?\b|\burine\b"
+        # Implants and surgical goods by their own names.
+        r"|femoral|tibial|polyethylene|bone cement|\bnails?\b|\bwires?\b|\bclips?\b|\bstaple|\bgraft\b|\bvalve\b|pacemaker|\biol\b|intra-?ocular|viscoelastic|\bphaco|\bdrapes?\b|ha?emosta|\bsponge|\bgauze|bandage|\bplaster\b|\bsplint|\bguide ?wire"
+        # Medicines and blood by group, tests by short name.
+        r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm|oct)\b|biometry|troponin|coagulation|cross-?match|work-?up",
     ),
     ("room", rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}"),
 ]

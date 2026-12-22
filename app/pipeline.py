@@ -120,5 +120,7 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
     reading, times["llm"] = timed(lambda: interpret(bundle, policy))
     result, trace = adjudicate(bundle, member, policy, reading)
     times["rules"] = perf_counter() - start - times["llm"] - times["vision"]
+    for doc in docs:
+        doc.pop("elsewhere", None)  # Only the second reading needs it.
     trace.update(docs=docs, times=times, model_inr=cost_inr())
     return result, trace, bundle["bill_keys"]
