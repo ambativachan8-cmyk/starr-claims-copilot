@@ -1,0 +1,21 @@
+# Used only by scripts/compose_check.py. Leads three production addresses to pretend_cloud.py,
+# which listens inside the desk's own network. The desk's code and settings stay as they are on
+# a server, and nothing here is read by setup_server.sh.
+services:
+  desk:
+    networks:
+      default:
+      metadata:
+        ipv4_address: 169.254.169.254
+    extra_hosts:
+      - "sts.ap-south-1.amazonaws.com:127.0.0.1"
+      - "bedrock-mantle.ap-south-1.api.aws:127.0.0.1"
+    volumes:
+      # The desk still checks certificates. In this run the only one it trusts is the stand-in's.
+      - ${CHECK_DIR:?}/cloud.pem:/usr/local/lib/python3.14/site-packages/certifi/cacert.pem:ro
+networks:
+  metadata:
+    internal: true
+    ipam:
+      config:
+        - subnet: 169.254.169.0/24

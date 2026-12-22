@@ -108,6 +108,8 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
                 bundle["notes"].append(
                     "Second reading cleared: " + flag.replace("_", " ")
                 )
+        else:
+            bundle["notes"].append("The vision model gave no second reading of the pages")
     bundle["issues"] += unreadable
     try:
         policy = wording(config.POLICIES, member["Plan"]) if member else None

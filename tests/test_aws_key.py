@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from app import aws_key, config
+from app import aws_key, clauses, config
 
 ROLE = "arn:aws:iam::123456789012:role/starr-reader"
 LOAN = dict(
@@ -57,8 +57,8 @@ def cloud(monkeypatch):
     monkeypatch.setattr(aws_key.httpx, "get", cloud.get)
     monkeypatch.setattr(aws_key.httpx, "post", cloud.post)
     monkeypatch.setattr(config, "READER_ROLE", ROLE)
-    long_ago = datetime.min.replace(tzinfo=timezone.utc)
-    monkeypatch.setattr(aws_key, "held", dict(token="", expires=long_ago))
+    fresh = dict(token="", expires=aws_key.LONG_AGO, try_after=aws_key.LONG_AGO)
+    monkeypatch.setattr(aws_key, "held", fresh)
     return cloud
 
 
@@ -95,12 +95,37 @@ def test_a_failed_early_renewal_keeps_the_working_token(cloud):
     cloud.minutes = 5
     token = aws_key.bearer()
     cloud.loan = 503
-    assert aws_key.bearer() == token
+    # AWS is asked once, then left alone for a while, so it cannot slow every page.
+    assert {aws_key.bearer() for _ in range(5)} == {token} and len(cloud.asked) == 4
     aws_key.held["expires"] = datetime.now(timezone.utc)
     with pytest.raises(httpx.HTTPError):
         aws_key.bearer()
+    assert len(cloud.asked) == 4
+    aws_key.held["try_after"] = datetime.now(timezone.utc)
     cloud.loan = 200
     assert aws_key.bearer() != token
+
+
+def test_a_key_bedrock_refuses_is_replaced_once(cloud, monkeypatch):
+    monkeypatch.setattr(config, "READER_MODEL", "hosted")
+    refused = {aws_key.bearer()}
+
+    def post(url, headers=None, **options):
+        if "sts." in url:
+            return cloud.post(url, **options)
+        key = headers["Authorization"].removeprefix("Bearer ")
+        reply = dict(choices=[dict(message=dict(content="yes"))])
+        request = httpx.Request("POST", url)
+        return httpx.Response(403 if key in refused else 200, json=reply, request=request)
+
+    monkeypatch.setattr(clauses.httpx, "post", post)
+    assert clauses.ask("", [], "", dict(enum=["yes"])) == "yes"
+    assert cloud.asked.count("google") == 2
+    # A role with too few rights is refused every time. That must end, not loop.
+    refused = type("Everything", (), dict(__contains__=lambda *_: True))()
+    with pytest.raises(httpx.HTTPStatusError):
+        clauses.ask("", [], "", dict(enum=["yes"]))
+    assert cloud.asked.count("google") == 3
 
 
 @pytest.mark.parametrize(
@@ -117,6 +142,33 @@ def test_trouble_is_an_error_the_desk_already_handles(cloud, trouble):
     with pytest.raises((httpx.HTTPError, ValueError)) as caught:
         aws_key.bearer()
     assert "who-we-are" not in str(caught.value) and LOAN["secret"] not in str(caught)
+
+
+def test_a_silent_model_is_left_alone_for_a_minute(monkeypatch):
+    calls = []
+
+    def silent(url, **options):
+        calls.append(url)
+        raise httpx.ReadTimeout("No answer")
+
+    monkeypatch.setattr(clauses, "silence", dict(count=0, until=0.0))
+    monkeypatch.setattr(clauses.httpx, "post", silent)
+    for _ in range(5):
+        with pytest.raises(httpx.HTTPError):
+            clauses.ask("", [], "", dict(enum=["yes"]))
+    assert len(calls) == 2
+    # A minute later one call tries again, and an answer ends the silence.
+    answer = dict(choices=[dict(message=dict(content="yes"))])
+    monkeypatch.setattr(
+        clauses.httpx,
+        "post",
+        lambda url, **options: httpx.Response(
+            200, json=answer, request=httpx.Request("POST", url)
+        ),
+    )
+    clauses.silence["until"] = 0.0
+    assert clauses.ask("", [], "", dict(enum=["yes"])) == "yes"
+    assert clauses.silence["count"] == 0
 
 
 def test_no_metadata_server_is_an_error_the_desk_already_handles(cloud, monkeypatch):

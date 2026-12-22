@@ -26,8 +26,18 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' localhost:8080/api/eval/claims)" = 422
           docker exec desk python -c "import numpy as np; from app.pages import read_page; print(len(read_page(np.full((900, 700), 255, 'uint8'))[1]))"
-  compose:
-    # The full install from nothing: desk, model, HTTPS, a hard kill and an officer decision.
+  production:
+    # What the public server runs: a hosted model, a borrowed AWS role, no local model.
+    # scripts/pretend_cloud.py plays Google, AWS and the model, so no secret is needed.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python -m scripts.compose_check
+  onprem:
+    # The optional install inside a client's own network, with a small local model.
     runs-on: ubuntu-24.04
     env:
       MODEL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf

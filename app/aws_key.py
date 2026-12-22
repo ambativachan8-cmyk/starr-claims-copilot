@@ -28,9 +28,12 @@ AUDIENCE = "starr-claims-desk"
 REGION = "ap-south-1"
 HOST = "bedrock.amazonaws.com"
 RENEW_EARLY = timedelta(minutes=10)
+# After a failure, wait before asking again. A silent server then slows one call, not all.
+PAUSE = timedelta(seconds=30)
+LONG_AGO = datetime.min.replace(tzinfo=timezone.utc)
 
 lock = Lock()
-held = dict(token="", expires=datetime.min.replace(tzinfo=timezone.utc))
+held = dict(token="", expires=LONG_AGO, try_after=LONG_AGO)
 
 
 def bearer():
@@ -39,15 +42,26 @@ def bearer():
         return config.READER_KEY
     with lock:
         now = datetime.now(timezone.utc)
-        if now + RENEW_EARLY >= held["expires"]:
+        if now + RENEW_EARLY >= held["expires"] and now >= held["try_after"]:
             try:
                 loan = borrow_role(identity_token())
                 held.update(token=sign(loan, now), expires=loan["expires"])
             except (httpx.HTTPError, ValueError):
+                held["try_after"] = datetime.now(timezone.utc) + PAUSE
                 # An early renewal may fail quietly while the old token still works.
                 if now >= held["expires"]:
                     raise
+        if now >= held["expires"]:
+            raise httpx.HTTPError("The AWS role could not be borrowed a moment ago")
         return held["token"]
+
+
+def forget(token):
+    """Bedrock refused this key, so the next caller borrows again. Another thread may have
+    done so already, and its newer key stays."""
+    with lock:
+        if held["token"] == token:
+            held["expires"] = LONG_AGO
 
 
 def identity_token():

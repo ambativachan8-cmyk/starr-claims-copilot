@@ -8,8 +8,9 @@ One Google Cloud VM in Mumbai (`asia-south1`) runs the desk. Amazon Bedrock in M
 3. The desk signs a fixed request with that loan. The result is the bearer token for Bedrock.
 
 `app/aws_key.py` does this in memory and renews ten minutes early. If any step fails the desk
-carries on with rules only. It uses the standard library, `httpx` and `defusedxml`, all here
-already. AWS's `botocore` gives the same signature but is a 17 MB install with its own error types.
+carries on with rules only and asks again 30 seconds later. If Bedrock refuses the token before
+its time, the desk borrows a new one and repeats the call once. It uses the standard library,
+`httpx` and `defusedxml`, all here already. AWS's `botocore` gives the same signature but is a 17 MB install with its own error types.
 
 Capitals such as `ACCOUNT_ID` are placeholders. Checked against official docs on 22 December
 2026. **Not verified** marks the rest.
@@ -36,11 +37,17 @@ gcloud compute firewall-rules create starr-ssh-iap --network=starr --allow=tcp:2
 
 gcloud compute addresses create starr-ip --region=asia-south1
 gcloud compute instances create starr-desk --zone=asia-south1-a \
-  --machine-type=e2-standard-2 --image-family=ubuntu-2404-lts-amd64 \
+  --machine-type=t2d-standard-4 --image-family=ubuntu-2404-lts-amd64 \
   --image-project=ubuntu-os-cloud --boot-disk-size=30GB --boot-disk-type=pd-balanced \
   --subnet=starr-mumbai --address=starr-ip --tags=starr-desk --shielded-secure-boot \
   --service-account=starr-desk@PROJECT_ID.iam.gserviceaccount.com --scopes=cloud-platform \
   --metadata=enable-oslogin=TRUE
+
+# Daily snapshots for a week. Without a location Google may keep them outside India.
+gcloud compute resource-policies create snapshot-schedule starr-daily --region=asia-south1 \
+  --daily-schedule --start-time=21:00 --max-retention-days=7 --storage-location=asia-south1
+gcloud compute disks add-resource-policies starr-desk --zone=asia-south1-a \
+  --resource-policies=starr-daily
 
 gcloud compute ssh starr-desk --zone=asia-south1-a --tunnel-through-iap
 ```
@@ -49,11 +56,12 @@ Google recommends the `cloud-platform` scope with access controlled by roles. Th
 no roles, so do not add any. Point the domain at the address before running
 `scripts/setup_server.sh`. These commands were checked against the reference, **not run**.
 
-**Cost:** about USD 66 a month before tax, traffic and model use: VM 58.75 (0.0805 an hour), address
-3.65 (0.005 an hour), 30 GB disk about 3.60. From 22 December to 31 January that is about USD 90.
-The address rate is from Google. The VM rate is from gcloud-compute.com and the disk rate is an
-estimate, both **not verified** on Google's Mumbai price list. A stopped VM still pays for its disk
-and address.
+**Cost:** about USD 119 for the 40 days to 31 January, from Google's Mumbai price list, with disk,
+address, snapshots and 10 GB of traffic. 18% GST makes it about USD 140, inside the USD 300 trial
+credit. That machine has four real cores, which page reading uses. `e2-standard-2` costs about USD 89
+and is the fallback. A stopped VM still pays for its disk and address.
+
+**Why the model stays on AWS:** a new Google trial cannot spend its credit on Vertex AI models.
 
 ## 2. The AWS role
 
@@ -119,7 +127,8 @@ aws iam put-role-policy --role-name starr-reader --policy-name one-model \
   --policy-document file://permissions.json
 ```
 
-Then in `.env` on the server, with `READER_KEY` empty:
+`scripts/setup_server.sh` asks for these and writes `.env` on the server. With a hosted model it
+neither downloads nor starts a local one. To change them later, edit `.env` and run it again:
 
 ```
 READER_URL=https://bedrock-mantle.ap-south-1.api.aws
@@ -143,6 +152,10 @@ Check from inside the container. It prints a length, never the token:
 ```bash
 docker compose exec -T desk python -c "from app.aws_key import bearer; print(len(bearer()))"
 ```
+
+**Verified on 22 December** from a laptop. `app/aws_key.py` signed a real short-lived AWS session
+and Bedrock in Mumbai accepted it for page images and clauses. Only Google and STS were played by a
+stand-in. GitHub runs the whole Compose stack this way on every push, with a pretend model too.
 
 **Not verified** until the VM exists: a container reaching the metadata address, STS accepting the
 real Google token, and the service control policy allowing this new role.

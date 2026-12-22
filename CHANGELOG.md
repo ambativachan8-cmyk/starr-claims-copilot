@@ -69,6 +69,12 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Refuse links whose IPv6 address hides a private IPv4 address.
 - Read Hindi bills whose rows add up to a total OCR can see but not name. An officer confirms the amounts.
 - Read 3-11-26 as 3 November, not 11 March, and translate Hindi treatments into English words.
+- Install without a local model when a hosted one is used. The setup script had always downloaded and started both, stopped before loading history if the model check failed, and never saved the model's price.
+- Borrow the AWS role again when Bedrock refuses the key. One early refusal had switched the model off until the hour ran out.
+- Pause after a failed AWS call, so a silent server delays one page and not every page.
+- Skip a silent model for a minute after two calls with no answer. Each waiting claim had sat through the same timeouts.
+- Tell the officer when the second reading of doubtful pages got no answer.
+- Prove the production setup in CI with a pretend Google, AWS and model. The local model is now a separate on-prem check.
 
 **Attack on the money.** Two independent reviews tried to make the desk pay a wrong amount, one with a dishonest stand-in model and one with doctored bills. None of these faults had appeared in our claim sets.
 

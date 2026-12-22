@@ -1,7 +1,9 @@
 """Start the real Compose stack from nothing and use it like the client would.
 
-Invented claims, policies and members, and a stand-in core. Needs Docker and local.gguf:
-python -m scripts.compose_check --models DIRECTORY
+Invented claims, policies and members, and a stand-in core. Needs Docker and openssl.
+
+python -m scripts.compose_check                      the production setup. No local model
+python -m scripts.compose_check --models DIRECTORY   the on-prem setup with local.gguf
 """
 
 import argparse
@@ -20,10 +22,19 @@ from time import monotonic, sleep
 import httpx
 import pymupdf
 
+from scripts import pretend_cloud
 from scripts.drill import CORE, FILES, QuietFiles, StandInCore
 
 DESK = "http://127.0.0.1:8011"
 COMPOSE = "docker compose -f compose.yaml -f scripts/compose.check.yaml".split()
+# What docs/HOSTING.md puts in .env on the server, with an invented account number.
+HOSTED = dict(
+    READER_URL="https://bedrock-mantle.ap-south-1.api.aws",
+    READER_MODEL="qwen.qwen3-vl-235b-a22b-instruct",
+    READER_ROLE="arn:aws:iam::123456789012:role/starr-reader",
+    READER_KEY="",
+    VISION_ENABLED="true",
+)
 WORDING = """Invented Policy for Testing
 2. Coverage
 2.1 Room rent, nursing, medicines and tests during a hospital stay are covered.
@@ -111,6 +122,11 @@ CLAIMS = {
         ("query", 15300, ["duplicate_bill"]),
     ),
 }
+# One more clean claim for each trouble in hosted_checks.
+CLAIMS |= {
+    name: ("FAMILY", f"T{number}", *CLAIMS["CLEAN"][2:])
+    for number, name in enumerate(("OUTAGE", "RECOVERED", "RENEWED", "REVOKED"), 6)
+}
 
 
 def scan(text):
@@ -163,6 +179,8 @@ def serve(root):
     StandInCore.members = json.loads((root / "members.json").read_text())
     core = ThreadingHTTPServer(("127.0.0.1", CORE), StandInCore)
     threading.Thread(target=core.serve_forever, daemon=True).start()
+    if (root / "cloud.pem").exists():
+        pretend_cloud.serve(root)
     handler = partial(QuietFiles, directory=str(root / "served"))
     ThreadingHTTPServer(("127.0.0.1", FILES), handler).serve_forever()
 
@@ -181,12 +199,19 @@ def main():
         results.append(passed)
 
     root = Path(tempfile.mkdtemp())
+    hosted = not options.models
+    if hosted:
+        COMPOSE.extend(["-f", "scripts/compose.hosted.yaml"])
+        pretend_cloud.make_certificate(root)
+    trouble = root / "trouble"
+    trouble.write_text("none")
     prepare(root)
+    profiles = "--profile public" if hosted else "--profile public --profile reader"
     password = secrets.token_urlsafe(12)
     settings = os.environ | dict(
         CHECK_DIR=str(root),
         POLICY_DIR=str(root / "policies"),
-        MODEL_DIR=str(options.models.resolve()),
+        MODEL_DIR=str((options.models or root / "no-models").resolve()),
         SOAP_USER="check",
         SOAP_PASSWORD="check",
         OFFICER_PASSWORD=secrets.token_urlsafe(12),
@@ -195,6 +220,7 @@ def main():
         LLM_ENABLED="true",
         SOAP_WRITES="true",
         SITE_DOMAIN="localhost",
+        **(HOSTED if hosted else {}),
     )
 
     def compose(command, **options):
@@ -233,9 +259,35 @@ def main():
         correct = correct and (wanted[1] is None or found[1] == wanted[1])
         check(f"{claim} claim", correct, f"{found} {answer.get('fraud_flags')}")
 
+    def hosted_checks():
+        """Lose the model and the borrowed role while the desk runs, and get both back."""
+        names = compose("ps --all --services", capture_output=True).stdout.split()
+        check("No local model was started", "reader" not in names, " ".join(names))
+
+        copy = desk.get("/review/" + post("COPY").rsplit("/", 1)[1]).text
+        seen = "read again by the vision model" in copy
+        check("Doubtful pages sent to the hosted model as images", seen)
+
+        def model_answers(claim, state):
+            """Send a claim. The amount must hold, whether or not the model answers."""
+            trouble.write_text(state)
+            url = post(claim)
+            finish(claim, url)
+            text = desk.get("/review/" + url.rsplit("/", 1)[1]).text
+            return "Clause reader unavailable" not in text
+
+        check("Model down, rules carry on", not model_answers("OUTAGE", "down"))
+        check("Model back without a restart", model_answers("RECOVERED", "none"))
+        sleep(11)
+        check("Working when the role is due for renewal", model_answers("RENEWED", "none"))
+        check("Working after AWS ended the loan", model_answers("REVOKED", "revoked"))
+        logs = compose("logs standin", capture_output=True).stdout
+        loans = logs.count("Lent the role, session none")
+        check("The role was renewed early", loans > 1, f"{loans} loans")
+
     try:
         start = monotonic()
-        up = "--profile reader --profile public up --build --wait --wait-timeout 600 -d"
+        up = f"{profiles} up --build --wait --wait-timeout 600 -d"
         started = compose(up).returncode == 0
         check(
             "Clean start, every service healthy",
@@ -259,11 +311,13 @@ def main():
         while client.get(urls["LONG"]).json()["status"] == "queued":
             sleep(0.1)
         compose("kill -s SIGKILL desk")
-        compose("--profile reader up -d desk")
+        compose(f"{profiles} up -d desk")
         compose("up -d --force-recreate --no-deps standin")
         check("Back after a hard kill", running())
         for claim, url in urls.items():
             finish(claim, url)
+        if hosted:
+            sleep(30)  # After the kill AWS was away, and the desk pauses before asking again.
         finish("COPY", post("COPY"))
 
         desk = httpx.Client(
@@ -281,9 +335,7 @@ def main():
                 break
             sleep(0.5)
         model_ran = "6 of 6 policy limits read by the model" in page.text
-        check(
-            "Model still reachable after the kill, and shown to the officer", model_ran
-        )
+        check("Officer sees what the model read", model_ran)
         action = dict(decision="approve", amount=16000, reason="Checked the bill")
         desk.post(review + "/action", data=action)
         desk.post(review + "/sync")
@@ -292,13 +344,15 @@ def main():
                 break
             sleep(0.5)
         check("Officer decision reaches the core", "Reconciled" in page.text)
+        if hosted:
+            hosted_checks()
         compose("ps --format table")
         stats = "docker stats --no-stream --format".split()
         subprocess.run([*stats, "{{.Name}} {{.MemUsage}} {{.CPUPerc}}"])
     finally:
         if not all(results):
-            compose("--profile reader --profile public logs --tail 40")
-        compose("--profile reader --profile public down -v --timeout 5")
+            compose(f"{profiles} logs --tail 40")
+        compose(f"{profiles} down -v --timeout 5")
     raise SystemExit(0 if all(results) else 1)
 
 

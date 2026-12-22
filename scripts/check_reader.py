@@ -1,6 +1,6 @@
 """Prove the clause reader works, and save its readings before the first claim arrives.
 
-Needs the local model. `python -m scripts.check_reader --reworded` also asks about clauses
+Needs the model, local or hosted. `python -m scripts.check_reader --reworded` also asks about clauses
 written in other words, some with a changed limit, that no Starr policy contains.
 """
 

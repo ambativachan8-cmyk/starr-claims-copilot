@@ -10,7 +10,7 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from app import config, files, worker
+from app import config, files, vision, worker
 from app.database import SessionFactory, create_tables
 from app.extract import amounts, combine, join_bills, mismatch, parse, vote
 from app.jobs import enqueue
@@ -97,6 +97,17 @@ def test_one_corrupt_file_keeps_the_claim_alive():
     assert result["decision"] == "query"
     assert "File 1 could not be read" in trace["issues"]
     assert result["fields"]["total_billed"] == 29500
+
+
+def test_officer_is_told_when_the_second_reading_fails(monkeypatch):
+    def silent(jpeg):
+        raise httpx.ReadTimeout("No answer")
+
+    monkeypatch.setattr(vision, "look", silent)
+    monkeypatch.setattr(config, "VISION_ENABLED", True)
+    page = cv2.imencode(".png", photo(SUMMARY))[1].tobytes()
+    _, trace, _ = analyze([page], lambda: MEMBER, {}, lambda index, data: None)
+    assert any("no second reading" in note for note in trace["notes"])
 
 
 def test_failed_request_runs_again_and_ready_one_is_reused():

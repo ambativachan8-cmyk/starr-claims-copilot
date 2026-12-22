@@ -86,11 +86,16 @@ The example URL illustrates shape only. The body returned is `{"status_url":"...
 
 Supply the variables in .env.example privately. Set POLICY_DIR to the three wordings, MODEL_DIR to the folder containing local.gguf, LLM_ENABLED=true and a strong OFFICER_PASSWORD. Run `docker compose --profile reader config --quiet` and `docker compose --profile reader up --build -d`. Verify /health, reader availability, the desk and a fresh probe. Compose exposes only 127.0.0.1:8011. The reader has no published port. The database and images persist in a named volume.
 
-`python -m scripts.compose_check --models DIRECTORY` checks the install on any Docker host. It starts the whole stack from nothing with invented claims and a stand-in core, kills the desk mid-claim, and takes an officer decision through to the core. GitHub runs it on every push.
+`scripts.compose_check` checks the install on any Docker host. It starts the whole stack from nothing with invented claims and a stand-in core, kills the desk mid-claim, and takes an officer decision through to the core. GitHub runs both forms on every push.
+
+| Command | Setup | What is pretend |
+|---|---|---|
+| `python -m scripts.compose_check` | Production. Hosted model, borrowed AWS role, no local model | Google, AWS and the model's replies. It also cuts the model off, revokes the role and waits for a renewal |
+| `python -m scripts.compose_check --models DIRECTORY` | On-prem. The small local model | Only the claims and the core |
 
 ### Public host
 
-Any single Ubuntu 24.04 VM in an Indian region with 2 vCPUs and 4 GB of memory fits this design. Point a domain at it and open ports 80 and 443. The script installs Docker, checks the model file, asks for the secrets, starts everything and loads earlier claims for duplicate checks. Caddy obtains the HTTPS certificate. Run it again to update.
+Any single Ubuntu 24.04 VM in an Indian region with 2 vCPUs and 4 GB of memory fits this design. Point a domain at it and open ports 80 and 443. The script installs Docker, asks for the secrets, starts everything, loads earlier claims for duplicate checks and tests the model. It downloads a local model only when no hosted one is given. Caddy obtains the HTTPS certificate. Run it again to update.
 
 ```sh
 sudo bash scripts/setup_server.sh desk.example.in

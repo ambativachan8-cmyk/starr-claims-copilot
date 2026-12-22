@@ -15,12 +15,12 @@ text and expense names. The third also sees the discharge summary.
 import json
 import re
 from hashlib import sha256
-from time import sleep
+from time import monotonic, sleep
 
 import httpx
 
 from app import config
-from app.aws_key import bearer
+from app.aws_key import bearer, forget
 from app.rules import limits_in_use, rupees
 from app.vocabulary import expense, treats_listed
 
@@ -149,6 +149,31 @@ def cost_inr():
     ) / 1_000_000
 
 
+# After two calls in a row with no answer at all, skip the model for a minute. The rules carry
+# on, and the claims waiting behind this one are not held up.
+silence = dict(count=0, until=0.0)
+
+
+def send(body, headers, timeout):
+    if monotonic() < silence["until"]:
+        raise httpx.ConnectError("The model did not answer a moment ago")
+    try:
+        response = httpx.post(
+            config.READER_URL + "/v1/chat/completions",
+            json=body,
+            headers=headers,
+            timeout=timeout,
+            trust_env=False,
+        )
+    except httpx.TransportError:
+        silence["count"] += 1
+        if silence["count"] > 1:
+            silence["until"] = monotonic() + 60
+        raise
+    silence["count"] = 0
+    return response
+
+
 def ask(guide, examples, question, schema, max_tokens=80, timeout=20):
     """Ask any server that speaks the OpenAI chat format, on this machine or hosted."""
     messages = [dict(role="system", content=guide)]
@@ -163,19 +188,18 @@ def ask(guide, examples, question, schema, max_tokens=80, timeout=20):
     if config.READER_MODEL:
         # Hosted models may ignore a schema, so code checks the shape of every answer.
         body.update(model=config.READER_MODEL)
-        headers = dict(Authorization=f"Bearer {bearer()}")
     else:
         shape = dict(type="json_schema", json_schema=dict(schema=schema))
         body.update(seed=7, response_format=shape)
         body.update(chat_template_kwargs=dict(enable_thinking=False))
     for attempt in range(3):
-        response = httpx.post(
-            config.READER_URL + "/v1/chat/completions",
-            json=body,
-            headers=headers,
-            timeout=timeout,
-            trust_env=False,
-        )
+        if config.READER_MODEL:
+            key = bearer()
+            headers = dict(Authorization=f"Bearer {key}")
+        response = send(body, headers, timeout)
+        if response.status_code in (401, 403) and config.READER_ROLE and not attempt:
+            forget(key)  # AWS can end a loan early. Borrow afresh, once.
+            continue
         if response.status_code not in (429, 503) or attempt == 2:
             break
         sleep(2**attempt)
