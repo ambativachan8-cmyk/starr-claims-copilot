@@ -338,6 +338,6 @@ def adjudicate(bundle, member, policy, reading=None):
         policy=policy,
         needed=sorted(needed),
         sources=bundle["chosen"],
-        rooms=rooms,
+        rooms=[room for room in rooms if "rate" in room],
         member=member,
     )

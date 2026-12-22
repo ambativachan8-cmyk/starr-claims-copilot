@@ -7,10 +7,12 @@ from fastapi.testclient import TestClient
 
 from app import config, worker
 from app.database import SessionFactory, create_tables
+from app.extract import combine
 from app.files import target
 from app.main import app
 from app.models import EvalJob, new_job_id
-from tests.test_rules import BILL, SUMMARY, MEMBER
+from app.rules import adjudicate
+from tests.test_rules import BILL, SUMMARY, MEMBER, documents
 
 
 def make_pdf(texts):
@@ -205,3 +207,42 @@ def test_officer_can_accept_an_approval_without_incidentals():
     assert client.post(path, data=form | {"amount": 9900}).status_code == 303
     with SessionFactory() as session:
         assert session.get(EvalJob, key).action["mode"] == "Accepted"
+
+
+NO_RATE = BILL.replace("Room: Single @ Rs 10,000/day x 2\n", "")
+SPLIT_STAY = "General ward 9,000.00\nICU charges 11,000.00"
+
+
+@pytest.mark.parametrize(
+    "bill,summary,member",
+    [
+        (NO_RATE.replace("Room rent 20,000.00", SPLIT_STAY), SUMMARY, 1),
+        (NO_RATE.replace("Room rent 20,000.00", "Ward: General"), SUMMARY, 1),
+        (BILL, "", 1),
+        ("", "", 0),
+    ],
+)
+def test_the_officer_can_open_and_question_a_messy_claim(bill, summary, member):
+    member = MEMBER if member else None
+    docs = documents(bill, summary)
+    result, trace = adjudicate(combine(docs, member, {}), member, None)
+    key = new_job_id()
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        with SessionFactory.begin() as session:
+            session.add(
+                EvalJob(
+                    id=key,
+                    fingerprint=key,
+                    claim_id="MESSY",
+                    policy_number="S-123",
+                    file_urls=[],
+                    network=True,
+                    channel="desk",
+                    status="ready",
+                    result=result,
+                    trace=trace | dict(docs=docs, times={}),
+                )
+            )
+        assert client.get(f"/review/{key}").status_code == 200
+        asked = client.post(f"/review/{key}/ask", data=dict(question="Which room?"))
+        assert asked.status_code == 200
