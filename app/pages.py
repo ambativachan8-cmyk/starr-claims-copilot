@@ -6,9 +6,11 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from multiprocessing import parent_process
 
 import cv2
 import numpy as np
@@ -38,13 +40,23 @@ def render(data):
     if b"%PDF-" not in data[:1024]:
         return photo_pages(data)
     global painter
-    painter = painter or ProcessPoolExecutor(1)
+    painter = painter or ProcessPoolExecutor(1, initializer=end_with_service)
     try:
         return painter.submit(pdf_pages, data).result(PDF_SECONDS)
     except (TimeoutError, BrokenProcessPool):
         painter.kill_workers()
         painter = None
         raise ValueError("unreadable document") from None
+
+
+def end_with_service():
+    """If the service is killed, its drawing process must not stay behind."""
+
+    def watch():
+        parent_process().join()
+        os._exit(0)
+
+    threading.Thread(target=watch, daemon=True).start()
 
 
 def pdf_pages(data):

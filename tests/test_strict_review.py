@@ -74,6 +74,27 @@ def test_a_hostile_pdf_cannot_hold_the_service(monkeypatch):
     assert len(pages.render(good)) == 1
 
 
+def test_a_killed_service_takes_its_drawing_process_with_it():
+    program = """
+import os, sys
+from app import pages
+if __name__ == "__main__":
+    try:
+        pages.render(sys.stdin.buffer.read())
+    finally:
+        print(*pages.painter._processes, flush=True)
+        os._exit(1)
+"""
+    # The child keeps this output open, so the call returns only when both have ended.
+    ended = subprocess.run(
+        [sys.executable, "-c", program],
+        input=pdf(b"0 0 9 9 re f"),
+        capture_output=True,
+        timeout=30,
+    )
+    assert ended.returncode == 1 and ended.stdout.strip().isdigit()
+
+
 @pytest.fixture
 def host(monkeypatch):
     """A web server on this machine that answers with the bytes a test gives it."""
