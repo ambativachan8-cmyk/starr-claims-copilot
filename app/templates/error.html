@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block content %}
+<section role="alert"><h1>{{ 'Nothing was saved' if request.method=='POST' else 'Not found' }}</h1><p>{{message}}.</p>
+<p>Use your browser's Back button to keep what you typed, or <a href="/">open the queue</a>.</p></section>
+{% endblock %}

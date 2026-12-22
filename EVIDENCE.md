@@ -108,6 +108,21 @@ The same 218 made-up claims, on build `37e0343`, with Qwen3-VL-235B in Mumbai. T
 - The model is not perfectly repeatable. Exam 3 scored 39 on two earlier runs. SEA008 went to an officer this time and was approved when run again.
 - A page took a median of about 4 s and a 95th percentile of 10 to 13 s. The treatment check adds about 3 s to each claim. Both cost about ₹0.11 a claim over the 178 claims of exams 1, 2, 4 and 5a.
 
+## A sixth set, by an outside reviewer
+
+On 22 Dec an independent reviewer wrote 28 new claims in five hospital layouts, with the answers fixed first, and sent them one by one over HTTP to build `b5f9cbb` without a hosted model.
+
+| | First attempt |
+|---|---:|
+| Decisions | 25/28 |
+| Payable exact | 26/27 (one claim had no single right amount) |
+| Fields | 139/140 |
+| Planted frauds named | 5/5 |
+| False fraud flags | 1 |
+| Unsafe approvals or rejections | 0 |
+
+OCR had split a bill number, and its first half matched another patient's bill. That false duplicate is fixed, and so are two claims with an ICU and a ward stay that went to an officer without need. After the fixes the set scores 28/28, which only shows they work. One hospital discount still shows ₹60,000 where ₹57,000 was due. It goes to an officer.
+
 ## Can the model change the money?
 
 **When it is honest but not repeatable.** We read 30 hard claims twice and judged 60 hard treatment phrases five times each.
@@ -175,7 +190,7 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 158 tests. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 162 tests. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Real handwriting is not measured. |
 
 ## How to repeat this

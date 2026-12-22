@@ -104,6 +104,12 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
             client.post(path + "/action", data={**data, "reason": "   "}).status_code
             == 422
         )
+        # A slip shows a page that says what to change. The form is still open.
+        for slip in (dict(decision="approve", amount=10), dict(amount="ten")):
+            page = client.post(path + "/action", data=data | slip)
+            assert page.status_code == 422 and "Nothing was saved" in page.text
+        assert client.get("/review/unknown").text.startswith("<!doctype html>")
+        assert client.get("/api/eval/claims/unknown").json()["detail"]
         saved = client.post(path + "/action", data=data)
         assert (
             "Overrode proposal" in saved.text

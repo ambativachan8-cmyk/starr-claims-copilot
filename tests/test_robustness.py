@@ -88,6 +88,24 @@ def test_bare_bill_numbers_are_scoped_to_the_hospital():
     assert "duplicate_bill" not in combine(second, MEMBER, owned)["flags"]
 
 
+def test_split_bill_number_never_accuses_the_next_patient():
+    # OCR put a space inside the number. The first half matches every bill of that hospital.
+    def keys(printed):
+        bill = BILL.replace("Bill No: Z9", "Bill No: " + printed)
+        return combine(documents(bill, SUMMARY), MEMBER, {})["bill_keys"]
+
+    for printed in ("SUN/2026/ 91722", "SUN /2026/91 722", "SUN/2026/91722"):
+        assert keys(printed) == ["sun202691722"]
+    assert keys("KIMS-IP-88 136") != keys("KIMS-IP-88 124")
+    # Half a number is no number. An officer checks it.
+    half = combine(
+        documents(BILL.replace("Z9", "SUN/2026/"), SUMMARY),
+        MEMBER,
+        {"sun2026": "OTHER"},
+    )
+    assert half["flags"] == [] and "Verify bill number" in half["issues"]
+
+
 def test_one_corrupt_file_keeps_the_claim_alive():
     good = io.BytesIO()
     Image.fromarray(photo(BILL)).save(good, "PNG")
@@ -396,6 +414,30 @@ def test_dead_link_and_broken_page_reach_an_officer(monkeypatch):
         assert (job.status, job.attempts) == ("ready", 3)
         assert job.result["decision"] == "query"
         assert "File 2 could not be read" in job.trace["issues"]
+
+
+def test_an_expired_link_is_final_and_a_busy_host_is_not(monkeypatch):
+    monkeypatch.setattr(files.time, "sleep", lambda seconds: None)
+    for status, expected in (
+        (403, ValueError),
+        (404, ValueError),
+        (503, httpx.HTTPError),
+    ):
+
+        def fetch(url, attempt):
+            request = httpx.Request("GET", url)
+            httpx.Response(status, request=request).raise_for_status()
+
+        monkeypatch.setattr(files, "fetch", fetch)
+        with pytest.raises(expected):
+            files.download("https://files.example/1")
+
+
+def test_each_attempt_uses_the_next_address_of_a_host(monkeypatch):
+    found = [(0, 0, 0, "", (ip, 443)) for ip in ("8.8.8.8", "8.8.4.4")]
+    monkeypatch.setattr(files.socket, "getaddrinfo", lambda *_, **__: found)
+    pinned = [files.target("https://a.example/1", n)[0].host for n in range(3)]
+    assert pinned == ["8.8.8.8", "8.8.4.4", "8.8.8.8"]
 
 
 def test_claim_that_keeps_crashing_the_service_is_stopped():

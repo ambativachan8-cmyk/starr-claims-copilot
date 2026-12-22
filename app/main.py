@@ -4,9 +4,15 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from app.desk import router as desk_router
+from starlette.exceptions import HTTPException
+from app.desk import router as desk_router, templates
 
 from app.database import create_tables
 from app.eval_hook import router as eval_hook_router
@@ -43,6 +49,35 @@ async def protect_evidence(request, call_next):
         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
     return response
+
+
+@app.exception_handler(HTTPException)
+@app.exception_handler(RequestValidationError)
+async def explain_error(request, error):
+    """An officer who mistypes an amount gets a page, not raw JSON. The API keeps JSON."""
+    invalid = isinstance(error, RequestValidationError)
+    signed_in = hasattr(request.state, "officer") and getattr(
+        error, "status_code", 422
+    ) not in (401, 403)
+    if request.url.path.startswith("/api/") or not signed_in:
+        handler = (
+            request_validation_exception_handler if invalid else http_exception_handler
+        )
+        return await handler(request, error)
+    message = (
+        error.detail
+        if not invalid
+        else (
+            "Check the form. IDs use letters, digits and . _ / - only, "
+            "and the amount is in whole rupees"
+        )
+    )
+    return templates.TemplateResponse(
+        request,
+        "error.html",
+        dict(message=message),
+        status_code=422 if invalid else error.status_code,
+    )
 
 
 @app.get("/health")

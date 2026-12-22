@@ -77,6 +77,18 @@ TOTAL 17,800.00"""
     assert over.decision == "query"
 
 
+def test_two_stays_with_their_rate_in_brackets():
+    stays = """ICU Charges (2 days @ Rs 9,000) 18,000.00
+Ward Room Rent (4 days @ Rs 4,500) 18,000.00
+Nursing Charges 4,000.00
+TOTAL 40,000.00"""
+    head = BILL.split("Room: ")[0] + "Particulars Amount\n"
+    result = decide(head + stays)
+    assert (result.decision, result.payable_amount) == ("partial", 36000)
+    over = stays.replace("4,500) 18,000", "5,500) 22,000").replace("40,000", "44,000")
+    assert decide(head + over).decision == "query"
+
+
 @pytest.mark.parametrize(
     "printed, same",
     [

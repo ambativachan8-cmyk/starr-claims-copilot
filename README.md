@@ -115,7 +115,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
 | M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Hosting cost |
-| Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI. Hindi print is read and an officer confirms it | Real Hindi handwriting |
+| Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI. With the hosted model, Hindi print is read and an officer confirms it | Real Hindi handwriting |
 
 ## AI usage log
 

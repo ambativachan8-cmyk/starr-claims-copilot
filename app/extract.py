@@ -46,8 +46,8 @@ VALUES = {
     # Demand "/", "years" or the end after the digits. "31 / F" misread as "3L/F" is an
     # unreadable age, not evidence that the patient is three years old.
     "age": r"(\d{1,3})\s*(?:/|y|$)",
-    # "ARN-IP-2¢-487" is a damaged number. Half of it must not pass as the whole.
-    "bill_number": r"([\w/-]*\d[\w/-]*)(?![^\s|,.;:)\]])",
+    # "ARN-IP-2¢-487" and "SUN/2026/" are damaged numbers. Half must not pass as the whole.
+    "bill_number": r"([\w/-]*\d[\w/-]*)(?<![/-])(?![^\s|,.;:)\]])",
     "policy": r"([a-z]+[\w/-]*\d[\w/-]*)",
     "insured_sum": r"(?:rs\.?|inr|₹)?\s*([\d,]+)",
 } | dict.fromkeys(("admission_date", "discharge_date", "dob"), f"({DATE})")
@@ -81,6 +81,9 @@ UNREADABLE = "Unreadable bill row"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
+# OCR can split one bill number, as in "SUN/2026/ 91722" or "KIMS-IP-88 136". Its first
+# half would match every other bill from that hospital and accuse honest patients.
+SPLIT_NUMBER = re.compile(r"(?<=[/-])\s+(?=\w)|(?<=\w)\s+(?=[/-]\w)|(?<=\d)\s+(?=\d+$)")
 # "Bed charges 3 12,500.00 37,500.00 0.00" before a final net column.
 GROSS_LESS_DISCOUNT = re.compile(
     rf"\s(\d{{1,3}})\s+({AMOUNT})\s\W*({AMOUNT})\s\W*({AMOUNT})\W*$"
@@ -197,6 +200,8 @@ def read_value(field, raw):
         return raw or None
     if field == "patient_name":
         raw = re.sub(r"[^\w\s.']|_", "", raw)
+    if field == "bill_number":
+        raw = SPLIT_NUMBER.sub("", raw)
     if "date" in field:
         raw = raw.replace("@", "0")  # how OCR sees a slashed zero
     match = re.match(VALUES[field], raw, re.I)
@@ -335,16 +340,14 @@ def skipped_row(doc):
 
 def read_bill_row(doc, text, source, in_table):
     """Add a line, room or total to the bill. Return whether we are inside the table."""
+    rate = days = 0
     if re.search(rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}", text, re.I):
         room = doc.setdefault("room", dict(icu=False, **source))
         room["icu"] |= bool(re.search(ICU, text, re.I))
         for pattern in ROOM_RATES:
             if match := re.search(pattern, text, re.I):
-                room.update(
-                    rate=float(number(match["rate"])),
-                    days=int(match["days"]),
-                    **source,
-                )
+                rate, days = float(number(match["rate"])), int(match["days"])
+                room.update(rate=rate, days=days, **source)
                 break
     if re.search(
         r"(?:particulars|description|service|item|charge).*(?:amount|rate|value)"
@@ -396,7 +399,8 @@ def read_bill_row(doc, text, source, in_table):
         if re.search(r"\d[.,]\d\d\b", label):
             doc["issues"].append(UNREADABLE)
         return in_table
-    stay = {}
+    # "ICU (2 days @ Rs 11,000) 22,000" proves its own rate, so several stays can be told apart.
+    stay = dict(rate=rate) if rate and rate * days == amount else {}
     if columns := QUANTITY_RATE.match(label):
         quantity, rate = int(columns[2]), number(columns[3])
         if quantity * rate == amount:

@@ -86,6 +86,15 @@ An independent claim set, written without sight of this code, scored the 21 Dece
 - Let an officer approve the amount without its §5.1 items after a query. The desk had accepted only the full bill.
 - Send words that suggest §5.2, such as "abdominoplasty" or "rat poison", to an officer without needing the model.
 
+**An outside review with 28 new claims.** First attempt 25 of 28 decisions, 26 of 27 amounts, one false fraud flag, no unsafe approval.
+
+- Join a bill number that OCR split, as in "KIMS-IP-88 136". Its first half matched another patient's bill and raised a false duplicate flag.
+- Read the daily rate printed in brackets for each stay, so an ICU and a ward that are both within limits need no officer.
+- Stop retrying a link the file host refuses. One dead link had kept a claim waiting through every retry.
+- Try the next address of a file host when one address is down.
+- Load the certificate store once instead of for every file.
+- Show officers a page that explains a slip in the form. It had been raw JSON. Show fraud flags in the queue.
+
 ## M7 · Pending
 
 The Scale portal announces a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

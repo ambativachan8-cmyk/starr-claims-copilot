@@ -12,6 +12,9 @@ MAX_FILE = 12 * 1024 * 1024
 MAX_BATCH = 64 * 1024 * 1024
 
 
+# Reading the certificate store takes far longer than opening a connection, so do it once.
+TLS = httpx.create_ssl_context(trust_env=False)
+
 # IPv6 ranges that carry an IPv4 address inside, such as a cloud server's own 169.254 one.
 WRAPPED_IPV4 = [ipaddress.ip_network(n) for n in ("64:ff9b::/96", "::/96")]
 
@@ -21,8 +24,9 @@ def is_public(address):
     return address.is_global and not address.is_multicast and not wrapped
 
 
-def target(value):
-    """Return a URL pinned to one verified public address, plus the original host."""
+def target(value, attempt=0):
+    """Return a URL pinned to one verified public address, plus the original host.
+    A host can have several addresses and one can be down, so each attempt takes the next."""
     parsed = urlsplit(value)
     if not parsed.hostname or parsed.username or parsed.password or "\\" in value:
         raise ValueError("Bad URL")
@@ -47,7 +51,7 @@ def target(value):
     addresses.sort(key=lambda address: address.version)
     if not addresses or not all(map(is_public, addresses)):
         raise ValueError("Public address required")
-    return url.copy_with(host=str(addresses[0])), dict(
+    return url.copy_with(host=str(addresses[attempt % len(addresses)])), dict(
         headers={"Host": url.host, "Accept-Encoding": "identity"},
         extensions={"sni_hostname": url.host},
     )
@@ -56,23 +60,29 @@ def target(value):
 def download(value):
     for attempt in range(3):
         try:
-            return fetch(value)
-        except (httpx.TransportError, httpx.HTTPStatusError):
+            return fetch(value, attempt)
+        except (httpx.TransportError, httpx.HTTPStatusError) as error:
             if attempt == 2:
+                status = getattr(getattr(error, "response", None), "status_code", 0)
+                if status in (400, 401, 403, 404, 410):
+                    # An expired link stays expired. Waiting would only delay the claim.
+                    raise ValueError("Link refused") from error
                 raise
             time.sleep(2**attempt)
 
 
-def fetch(value, hops=3):
-    url, options = target(value)
+def fetch(value, attempt=0, hops=3):
+    url, options = target(value, attempt)
     data = bytearray()
     start = time.monotonic()
     with (
-        httpx.Client(trust_env=False, timeout=12) as client,
+        httpx.Client(verify=TLS, trust_env=False, timeout=12) as client,
         client.stream("GET", url, **options) as response,
     ):
         if response.is_redirect and hops:
-            return fetch(urljoin(value, response.headers["location"]), hops - 1)
+            return fetch(
+                urljoin(value, response.headers["location"]), attempt, hops - 1
+            )
         response.raise_for_status()
         for chunk in response.iter_raw(65536):
             if len(data) + len(chunk) > MAX_FILE or time.monotonic() - start > 30:

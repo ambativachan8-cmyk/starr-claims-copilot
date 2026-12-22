@@ -2,6 +2,9 @@
 
 Run once after deployment, on the host that owns STARR_STATE. The running service does the
 reading in the background and always serves live requests first.
+
+--channel desk loads them as practice claims instead. Officers can review them, and an API
+claim that sends the same invoice under a new claim ID is then not called a duplicate.
 """
 
 import argparse
@@ -15,7 +18,9 @@ from app.jobs import enqueue
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pack", type=Path, default=Path("../data"))
-    pack = parser.parse_args().pack
+    parser.add_argument("--channel", choices=("history", "desk"), default="history")
+    arguments = parser.parse_args()
+    pack = arguments.pack
     create_tables()
     claims = json.loads((pack / "claims_index.json").read_text())
     for claim in claims:
@@ -26,7 +31,7 @@ def main():
             claim["policy_number"],
             True,
             documents,
-            channel="history",
+            channel=arguments.channel,
         )
     print(len(claims), "earlier claims queued")
 

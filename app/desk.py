@@ -281,8 +281,14 @@ def action(
             "partial": 0 < amount < billed,
             "query": amount <= billed,
         }.get(decision)
-        if len(reason.strip()) < 3 or not consistent:
-            raise HTTPException(422, "Check amount, decision and reason")
+        if len(reason.strip()) < 3:
+            raise HTTPException(422, "Give a reason of at least three letters")
+        if not consistent:
+            raise HTTPException(
+                422,
+                f"This bill is {rupees(billed)}. Approve pays it with or without §5.1 items, "
+                "partial pays less, reject pays ₹0 and a query cannot hold more than the bill",
+            )
         mode = "Accepted" if accepted else "Overrode"
         change = dict(
             adjustment=amount - job.result["payable_amount"],
