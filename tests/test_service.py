@@ -42,7 +42,7 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
     _, photo = make_pdf(["Prescription\nRx example"])
     policy, _ = make_pdf(
         [
-            "1. Definitions\n2.1 Covered inpatient care.\n4.1 Room limit.\n4.2 Nursing charges.\n5.1 Gloves.\n6.1 Co-pay."
+            "1. Definitions\n2.1 Covered inpatient care.\n4.1 Room 1%, ICU 2%.\n4.2 Nursing charges.\n5.1 Gloves.\n6.1 Co-pay 10% from age 61."
         ]
     )
     (tmp_path / "smart_policy_wording.pdf").write_bytes(policy)

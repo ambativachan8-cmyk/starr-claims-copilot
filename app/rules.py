@@ -27,6 +27,7 @@ PLANS = {
     "FAMILY": (6000, 35000, 0, 0),
     "SENIOR": (5000, 30000, 20, 0),
 }
+ILLNESS_DAYS, LISTED_MONTHS = 30, 24
 # The brief says approve means "pay in full", yet the client's labels approve claims that
 # lose up to 1.5% to 5.1 incidentals and mark a 9% loss partial. Between those is a
 # business choice. Confirm it with the client, then change this one number.
@@ -61,6 +62,37 @@ def wording(directory, plan):
     )
 
 
+def limits_in_use(plan):
+    """Every number these rules take from the policy, with the clause it came from."""
+    room, cataract, percent, min_age = PLANS[plan]
+    # SMART's limits are a percentage of the sum insured. The others are rupees.
+    limits = {
+        "Normal room, per day": ("4.1", room or 1),
+        "ICU, per day": ("4.1", 2 * (room or 1)),
+        "Cataract, per eye": ("4.3", cataract),
+        "Co-pay": ("6.1", percent),
+        "Wait for illness": ("3.1", ILLNESS_DAYS),
+        "Wait for listed treatments": ("3.2", LISTED_MONTHS),
+    }
+    if min_age:
+        limits["Co-pay from age"] = ("6.1", min_age)
+    return limits
+
+
+def outdated_limits(policy):
+    """Rules whose number is no longer printed in the clause. Needs no model."""
+    changed = []
+    for subject, (code, held) in limits_in_use(policy["plan"]).items():
+        text = policy["clauses"].get(code, {}).get("text")
+        if text is None:
+            continue
+        printed = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text)]
+        # A plan without co-pay must not mention a percentage.
+        if held not in printed if held else re.search(r"\d|per ?cent", text):
+            changed.append(f"Policy §{code} no longer matches our rule: {subject}")
+    return changed
+
+
 def eligibility(fields, clinical, member, narrative=""):
     """Return the clause that denies the whole claim, if any, and age at admission."""
     if not member or not fields["admission_date"] or not fields["diagnosis"]:
@@ -72,9 +104,11 @@ def eligibility(fields, clinical, member, narrative=""):
         return "5.2", age
     # "No history of accident" is not evidence of one.
     positive = re.sub(r"\bno\b[^.·]*", "", f"{clinical} . {narrative}", flags=re.I)
-    if at < start + relativedelta(days=30) and not re.search(ACCIDENT, positive, re.I):
+    if at < start + relativedelta(days=ILLNESS_DAYS) and not re.search(
+        ACCIDENT, positive, re.I
+    ):
         return "3.1", age
-    if at < start + relativedelta(months=24) and re.search(
+    if at < start + relativedelta(months=LISTED_MONTHS) and re.search(
         SPECIFIC_WAIT, clinical, re.I
     ):
         return "3.2", age
@@ -88,7 +122,7 @@ def mentioned_wait(fields, clinical, member, narrative):
         return False
     start = date.fromisoformat(member["FirstPolicyStartDate"])
     early = date.fromisoformat(fields["admission_date"]) < start + relativedelta(
-        months=24
+        months=LISTED_MONTHS
     )
     return bool(
         early
@@ -175,6 +209,8 @@ def adjudicate(bundle, member, policy, reading=None):
     if not policy or policy["plan"] != plan or plan not in PLANS:
         issues.append("Verify policy wording and plan")
         policy = None
+    else:
+        issues += outdated_limits(policy)
     limit, cataract, percent, min_age = PLANS[plan] if policy else (0, 0, 0, 0)
     rooms = bundle["rooms"]
     daily, ratio, warning = room_ratio(bundle, limit, insured)

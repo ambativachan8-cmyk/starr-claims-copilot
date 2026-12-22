@@ -1,16 +1,22 @@
-"""Local clause reader. A small language model answers one bounded question. When a bill line
-matches no rule, which policy treatment fits it?
+"""Local clause reader. A small language model does two bounded jobs.
 
-The model picks one option from a fixed list. The quotation comes from the policy PDF. It
-never produces an amount, date or decision, and any line it reads goes to an officer.
-Only the expense name reaches it, never a patient identity.
+1. It reads every limit out of the policy wording and quotes the words it relied on. Code
+   drops a quote that is not in the PDF, then compares the number with the rule in use.
+2. When a bill line matches no rule, it picks the policy treatment from a fixed list, and
+   the line goes to an officer.
+
+It never produces a payable amount, a date or a decision. Only policy text and expense
+names reach it, never a patient identity.
 """
 
 import json
+import re
+from hashlib import sha256
 
 import httpx
 
 from app import config
+from app.rules import limits_in_use
 from app.vocabulary import expense
 
 READER = "http://127.0.0.1:8091/v1/chat/completions"
@@ -37,8 +43,75 @@ TREATMENT_EXAMPLES = [
     ("Health camp donation", "unsure"),
 ]
 
+LIMIT_QUESTIONS = {
+    "Normal room, per day": "For a normal room, what is the daily room rent limit?",
+    "ICU, per day": "For ICU, what is the daily room rent limit?",
+    "Cataract, per eye": "What is the cataract limit per eye?",
+    "Co-pay": "What co-payment percentage does the insured pay? Answer 0% if none.",
+    "Co-pay from age": "From what age does the co-payment apply? Answer 0 if it applies "
+    "at every age or there is none.",
+    "Wait for illness": "How many days is the waiting period?",
+    "Wait for listed treatments": "How many months is the waiting period?",
+}
+LIMIT_GUIDE = (
+    "Read the insurance clause and answer the question. Quote the exact words, then give "
+    "the number and its unit."
+)
+# Invented clauses. None of these numbers appears in a Starr policy.
+LIMIT_EXAMPLES = [
+    (
+        "Clause: Ambulance charges are payable up to INR 2,500 per trip.\n"
+        "Question: What is the ambulance limit per trip?",
+        dict(quote="up to INR 2,500 per trip", value=2500, unit="rupees"),
+    ),
+    (
+        "Clause: Room rent is payable up to 3% of the sum insured per day for a deluxe "
+        "room and 4% of the sum insured per day for a suite.\n"
+        "Question: What is the daily limit for a suite?",
+        dict(
+            quote="4% of the sum insured per day for a suite", value=4, unit="percent"
+        ),
+    ),
+    (
+        "Clause: A deductible of 5% applies to every claim.\nQuestion: From what age does "
+        "the deductible apply? Answer 0 if it applies at every age or there is none.",
+        dict(quote="applies to every claim", value=0, unit="none"),
+    ),
+    (
+        "Clause: Members aged seventy or older pay a deductible of twelve per cent.\n"
+        "Question: From what age does the deductible apply? Answer 0 if it applies at "
+        "every age or there is none.",
+        dict(quote="aged seventy or older", value=70, unit="years"),
+    ),
+    (
+        "Clause: No deductible is charged.\nQuestion: What deductible percentage does the "
+        "insured pay? Answer 0% if none.",
+        dict(quote="No deductible is charged", value=0, unit="percent"),
+    ),
+]
+# "10%" is never the answer to a question about age.
+LIMIT_UNITS = {
+    "Normal room, per day": ("percent", "rupees"),
+    "ICU, per day": ("percent", "rupees"),
+    "Cataract, per eye": ("rupees",),
+    "Co-pay": ("percent",),
+    "Co-pay from age": ("years",),
+    "Wait for illness": ("days",),
+    "Wait for listed treatments": ("months",),
+}
+UNITS = ["percent", "rupees", "days", "months", "years", "none"]
+LIMIT_ANSWER = dict(
+    type="object",
+    properties=dict(
+        quote=dict(type="string", maxLength=90),
+        value=dict(type="integer"),
+        unit=dict(type="string", enum=UNITS),
+    ),
+    required=["quote", "value", "unit"],
+)
 
-def ask(guide, examples, question, options):
+
+def ask(guide, examples, question, schema):
     messages = [dict(role="system", content=guide)]
     for example, choice in examples:
         messages += [
@@ -52,25 +125,80 @@ def ask(guide, examples, question, options):
             messages=messages,
             temperature=0,
             seed=7,
-            max_tokens=12,
-            response_format=dict(
-                type="json_schema",
-                json_schema=dict(schema=dict(type="string", enum=options)),
-            ),
+            max_tokens=80,
+            response_format=dict(type="json_schema", json_schema=dict(schema=schema)),
             chat_template_kwargs=dict(enable_thinking=False),
         ),
         timeout=20,
         trust_env=False,
     )
     content = response.raise_for_status().json()["choices"][0]["message"]["content"]
-    answer = json.loads(content)
-    return answer if answer in options else None
+    return json.loads(content)
+
+
+def read_limit(subject, text):
+    """The model's number and quote for one limit, or None when the evidence fails."""
+    question = f"Clause: {text}\nQuestion: {LIMIT_QUESTIONS[subject]}"
+    answer = ask(LIMIT_GUIDE, LIMIT_EXAMPLES, question, LIMIT_ANSWER)
+    quote, value = " ".join(answer["quote"].split()).rstrip("."), answer["value"]
+    printed = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", quote)]
+    # Whole words only, so "0" is not found inside "20%".
+    if not quote or not re.search(rf"(?<!\w){re.escape(quote)}(?!\w)", text, re.I):
+        return None
+    if value and answer["unit"] not in LIMIT_UNITS[subject]:
+        return None
+    # "fifteen per cent" has no digits to compare. A quoted digit must be the answer.
+    if value and printed and value not in printed:
+        return None
+    return dict(value=value, quote=quote)
+
+
+def read_wording(policy):
+    """Read each limit once per policy wording and keep the result beside the claims."""
+    rules = limits_in_use(policy["plan"])
+    questions = repr((LIMIT_GUIDE, LIMIT_EXAMPLES, LIMIT_QUESTIONS, rules))
+    key = sha256((policy["sha256"] + questions).encode()).hexdigest()[:24]
+    saved = config.STATE / f"wording-{key}.json"
+    if saved.exists():
+        return json.loads(saved.read_text(encoding="utf8"))
+    limits = []
+    for subject, (code, held) in rules.items():
+        clause = policy["clauses"][code]
+        found = read_limit(subject, clause["text"])
+        limits.append(
+            dict(
+                subject=subject, code=code, page=clause["page"], held=held, found=found
+            )
+        )
+    saved.write_text(json.dumps(limits), encoding="utf8")
+    return limits
 
 
 def interpret(bundle, policy):
-    """Return a state and readings, each with its source row and a clause to quote."""
+    """Return what the model read, with the clause behind each reading."""
     if not config.LLM_ENABLED or not policy:
         return dict(state="Clause reader is off. Rules applied alone", readings=[])
+    limits = []
+    try:
+        if "sha256" in policy:
+            limits = read_wording(policy)
+        treatments = interpret_unknown(bundle, policy)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError, OSError):
+        state = "Clause reader unavailable. Rules applied alone"
+        return dict(state=state, readings=[], limits=limits)
+    if limits:
+        same = sum(
+            bool(l["found"] and l["found"]["value"] == l["held"]) for l in limits
+        )
+        treatments["state"] = (
+            f"{same} of {len(limits)} policy limits read by the model match the rules. "
+            + treatments["state"]
+        )
+    return treatments | dict(limits=limits)
+
+
+def interpret_unknown(bundle, policy):
+    """Suggest a treatment for each expense that no rule recognises."""
     unknown = {}
     for line in bundle["lines"]:
         if expense(line["label"]) == "unknown":
@@ -78,17 +206,14 @@ def interpret(bundle, policy):
     if not unknown:
         return dict(state="Every expense matched a rule", readings=[])
     readings = []
-    try:
-        for label, line in list(unknown.items())[:12]:
-            options = [*TREATMENTS, "unsure"]
-            choice = ask(TREATMENT_GUIDE, TREATMENT_EXAMPLES, label, options)
-            code, meaning = TREATMENTS.get(choice, (None, None))
-            if code in policy["clauses"]:
-                place = dict(page=line["page"], row=line["row"])
-                reading = dict(subject=label, choice=choice, code=code, answer=meaning)
-                readings.append(reading | place)
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
-        return dict(state="Clause reader unavailable. Rules applied alone", readings=[])
+    options = dict(type="string", enum=[*TREATMENTS, "unsure"])
+    for label, line in list(unknown.items())[:12]:
+        choice = ask(TREATMENT_GUIDE, TREATMENT_EXAMPLES, label, options)
+        code, meaning = TREATMENTS.get(choice, (None, None))
+        if code in policy["clauses"]:
+            place = dict(page=line["page"], row=line["row"])
+            reading = dict(subject=label, choice=choice, code=code, answer=meaning)
+            readings.append(reading | place)
     return dict(
         state=f"Suggested a clause for {len(readings)} of {len(unknown)} unknown expenses",
         readings=readings,

@@ -7,3 +7,4 @@ app/**/*.pyc
 !scripts/
 scripts/*
 !scripts/backfill.py
+!scripts/check_reader.py
