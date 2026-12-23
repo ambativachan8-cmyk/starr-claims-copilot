@@ -74,6 +74,7 @@ MONEY_ROW = re.compile(
     rf"^(.*?[a-z].*?)[\s.:~|_©;+=«»–—-]+(?:rs\.?|inr|₹)?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
     re.I,
 )
+TABLE_HEADING = r"\b(?:service|rendered|particulars|description|amount|debit|balance)\b"
 BARE_NUMBER = r"No[.:]*\s+([A-Z]{2,}[-/][\w/-]*\d[\w/-]*)"
 # "4 x 5,000" at the start of a row, and a charge followed by the balance of a ledger.
 QUANTITY_UNDER = re.compile(rf"\W*(\d{{1,3}})\s?[x×]\s?({AMOUNT})(?=\s|$)", re.I)
@@ -94,10 +95,10 @@ SPLIT_NUMBER = re.compile(r"(?<=[/-])\s+(?=\w)|(?<=\w)\s+(?=[/-]\w)|(?<=\d)\s+(?
 GROSS_LESS_DISCOUNT = re.compile(
     rf"\s(\d{{1,3}})\s+({AMOUNT})\s\W*({AMOUNT})\s\W*({AMOUNT})\W*$"
 )
-QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})\s+({AMOUNT})$")
+QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})(?:\s+|\s?[x×][\s.]?)({AMOUNT})$", re.I)
 # Some pharmacies print the amount first: "944.00 Inj. Ceftriaxone 1g 8 118.00".
 AMOUNT_FIRST = re.compile(
-    rf"^\W*({AMOUNT})(?:(?<=\.\d\d)|\s?/\s?-)[\s|]+([a-z].*)$", re.I
+    rf"^\W*({AMOUNT})(?:(?<=\.\d\d)|\s?/\s?-)[\s|]+(?=.*[a-z]{{3}})(\S.*)$", re.I
 )
 RATE = r"(?:rs\.?|inr|₹)?\s*(?P<rate>[\d,]+(?:\.\d\d)?)(?:/-)?"
 ROOM_RATES = [
@@ -156,10 +157,16 @@ def labelled_values(text):
     if plain and (not marks or marks[0][0] > plain.start(1)):
         field = next(f for f, s in LABELS.items() if re.fullmatch(s, plain[1], re.I))
         marks.insert(0, (plain.start(1), plain.end(1), field, plain[1]))
+    # "रोगी / Patient: Asha Rao आयु / Age: 44" names each label twice. OCR spoils the Hindi
+    # name of the next label, and it must not become part of the value before it.
+    twice = marks and re.search(r"\S\s*/\s*$", text[: marks[0][0]])
     for index, (_, end, field, _) in enumerate(marks):
         stop = marks[index + 1][0] if index + 1 < len(marks) else len(text)
+        value = text[end:stop]
+        if twice and index + 1 < len(marks):
+            value = re.sub(r"\s\S+\s*/\s*$", "", value)
         if field:
-            yield field, text[end:stop].strip(" |.:;,_-—~©=")
+            yield field, value.strip(" |.:;,_-—~©=")
 
 
 def side_values(row):
@@ -210,6 +217,8 @@ def read_value(field, raw):
         return raw or None
     if field == "patient_name":
         raw = re.sub(r"[^\w\s.']|_", "", raw)
+        if re.search(TABLE_HEADING, raw, re.I):
+            return None  # The heading of a table beside a side panel.
     if field == "bill_number":
         raw = SPLIT_NUMBER.sub("", raw)
     if "date" in field:
@@ -454,7 +463,11 @@ def quantity_under(doc, quantity, rate, source):
 
 def read_bill_row(doc, text, source, in_table):
     """Add a line, room or total to the bill. Return whether we are inside the table."""
-    text = amount_last(text) if in_table else text
+    # "30,000/- Room" is a charge even when the heading above it could not be read.
+    if in_table or re.match(r"\W*\d[\d,]*\s?/\s?-\s", text):
+        moved = amount_last(text)
+        in_table = in_table or moved != text and expense(text) != "unknown"
+        text = moved
     rate = days = 0
     if re.search(rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}", text, re.I):
         room = doc.setdefault("room", dict(icu=False, **source))
@@ -495,7 +508,9 @@ def read_bill_row(doc, text, source, in_table):
     known = expense(label) != "unknown"
     # Whatever its name, a row equal to everything above it is a total, not an expense.
     adds_up = len(doc["lines"]) > 2 and amount == line_sum(doc)
-    if re.fullmatch(TOTAL_LABEL, words, re.I) or (adds_up and not known):
+    # A bilingual bill prints "कुल योग / TOTAL", and OCR spoils the Hindi half.
+    named_total = any(re.fullmatch(TOTAL_LABEL, w, re.I) for w in [words, *words.split("/")])
+    if named_total or (adds_up and not known):
         doc["total"] = dict(label=words, amount=float(amount), **source)
         return False
     if re.search(DEDUCTION, label, re.I):
@@ -565,6 +580,17 @@ def confidence(doc, field):
     return doc["rows"][item["row"]].get("confidence", 100) if item else 0
 
 
+def name_confidence(doc):
+    """How sure OCR is of the name itself. Other words on its row may be Hindi or smudged."""
+    item = doc["observations"]["patient_name"]
+    parts = re.findall(r"\b[A-Z][^\W\d_]{3,}", item["value"])  # not "Mrs." or an initial
+    words = doc["rows"][item["row"]].get("sure", [])
+    sure = [next((c for word, c in words if part in word), None) for part in parts]
+    whole = confidence(doc, "patient_name")
+    # One clear word proves little. A clear first name and surname are somebody's name.
+    return max(whole, min(sure)) if len(sure) > 1 and None not in sure else whole
+
+
 def recognised(doc):
     """Amounts prove themselves by adding up. Expense names do not, so count known ones."""
     return sum(expense(line["label"]) != "unknown" for line in doc["lines"])
@@ -607,6 +633,36 @@ def balancing(peers):
     return found[0] if len(found) == 1 else None
 
 
+def repair_digit(doc):
+    """A tax invoice prints "7,925.00 - Nil - 7,925.00" and OCR read the last one as 1,925.
+    Take the other figure of that row when it differs in a single digit and is the only one
+    that makes the bill balance."""
+    if "total" not in doc or not mismatch(doc):
+        return
+    due = Decimal(str(doc["total"]["amount"])) - Decimal(str(doc.get("brought", 0)))
+    choices = [doc["lines"]]
+    if re.match(TAX_ROW, doc["lines"][-1]["label"], re.I):
+        choices.append(doc["lines"][:-1])  # the tax is already inside the rows above it
+    for lines in choices:
+        gap = due - line_sum(dict(lines=lines))
+        found = []
+        for line in lines:
+            old = Decimal(str(line["amount"]))
+            new = f"{old + gap:.2f}"
+            alike = len(new) == len(f"{old:.2f}")
+            alike = alike and sum(a != b for a, b in zip(new, f"{old:.2f}")) == 1
+            if alike and has_figure(doc["rows"][line["row"]]["text"], Decimal(new)):
+                found.append((line, float(new)))
+        if len(found) == 1:
+            found[0][0]["amount"] = found[0][1]
+            doc["lines"] = lines
+            return
+
+
+def has_figure(text, amount):
+    return amount in map(number, re.findall(rf"(?<![\d,.]){AMOUNT}", text))
+
+
 def vote(doc, attempts):
     """Let readings that found the same rows vote on each amount. A misread digit loses,
     and paise that differ between readings are speckle. A forged total still disagrees."""
@@ -626,6 +682,7 @@ def vote(doc, attempts):
         rupees = Counter(int(amount) for amount in seen).most_common(1)[0][0]
         exact = {amount for amount in seen if int(amount) == rupees}
         line["amount"] = exact.pop() if len(exact) == 1 else float(rupees)
+    repair_digit(doc)
     if all(line["amount"].is_integer() for line in doc["lines"]):
         doc["issues"] = [i for i in doc["issues"] if not i.startswith("Fractional")]
 
@@ -837,7 +894,7 @@ def check_identity(docs, member, admission):
     for doc, item in names:
         if same_person(item["value"], reference):
             continue
-        if confidence(doc, "patient_name") < 85:
+        if name_confidence(doc) < 85:
             # "ACE SEY" on a smudged page is our failure to read, not another person.
             doc["identity_note"] = "Unclear name, compare it with the ID"
             notes.append(f"Page {doc['page'] + 1}: {doc['identity_note'].lower()}")

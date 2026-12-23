@@ -134,7 +134,19 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - End a claim that makes no progress for ten minutes, a download after 30 seconds, and reclaim a claim whose outcome could not be saved.
 - Treat a maintenance page from the core, or a reply without a reference, as a fault.
 - Hide officers' uploads from the public API, limit request sizes and keep signed links out of the log.
-- Still open: the wrong claim can be named the duplicate after a long core outage, an anonymous claim can use up an invoice number, and password guesses are not limited.
+- The last three were fixed on 23 December. After a core outage, the claim that arrived later is named as the duplicate. Papers that do not match a policyholder no longer use up an invoice number. Ten wrong passwords from one address stop further tries for 15 minutes.
+
+## 23 December 2026 · Learning from every miss in exam 6
+
+- Read ledger bills by their running balance. When each balance is the one before it plus the charge, every row has proved itself.
+- Read white print on a dark side panel, "4 x 5,000" in small type under an item, and doctors' short forms such as "Dx", "Imp" and "Rx done".
+- Read labels printed in Hindi and English. The spoiled Hindi half had hidden the total, the age and one patient's name.
+- Read "4x7,500" without spaces. The room rent for four days had been taken as one day's rent, which cut the proposed payment to less than half.
+- Judge a name by how clearly the name itself was read, not its whole row. A smudged Hindi word beside a clear name could turn a bill made out to another person into a mere note.
+- Prefer the reading of a page whose rows add up to its total. Two honest tax invoices had been called forged after a worse reading was chosen.
+- Repair one misread digit when the right figure is printed on the same row and makes the bill balance.
+- Count Lichtenstein's operation as an inguinal hernia, which has a 24-month wait. The doctor's note need not say "hernia".
+- Pay for blood tests before an operation in full. "Pre-operative" had tied them to the room limit.
 
 ## M7 · Pending
 

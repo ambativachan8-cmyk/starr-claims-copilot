@@ -266,6 +266,7 @@ def ocr(gray, erase=True):
                 h=bottom - top,
                 cells=cells(words),
                 confidence=round(sum(float(w["conf"]) for w in words) / len(words)),
+                sure=[(w["text"], round(float(w["conf"]))) for w in words],
             )
         )
     return rows, cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 87])[

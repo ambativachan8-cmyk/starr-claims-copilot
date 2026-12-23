@@ -221,11 +221,10 @@ def test_a_test_before_the_operation_is_still_a_test(label, kind):
     assert expense(label) == kind
 
 
-@pytest.mark.parametrize("name", ["Lichtenstein hernioplasty", "TAPP repair", "Groin hernia"])
-def test_groin_hernia_operations_are_on_the_waiting_list(name):
+def test_an_operation_that_only_treats_an_inguinal_hernia_is_on_the_waiting_list():
     terms = dict(listed=["inguinal hernia"])
-    assert listed_treatments(name, terms)
-    assert not listed_treatments("Umbilical hernia repair, step by step", terms)
+    assert listed_treatments("Lichtenstein tension-free hernioplasty", terms)
+    assert not listed_treatments("Umbilical hernioplasty", terms)
 
 
 def printed(paper, ink):
@@ -243,3 +242,68 @@ def test_white_print_on_a_dark_side_panel_becomes_dark_on_light():
     # Dark letters in a shadow stay dark letters.
     shadow = printed(paper=90, ink=10)
     assert np.array_equal(pages.flip_dark_panels(shadow), shadow)
+
+
+def test_a_total_named_in_two_languages():
+    bill = "FINAL BILL Bill No: H2\nPatient: Example Person\nTTRT / Amount Particulars\n"
+    bill += "9,000/- 3ante / Private room 2 x 4,500\n900/- aay / Medicines\n9,900/- Het aT / TOTAL"
+    doc = read(bill)
+    assert doc["total"]["amount"] == 9900
+    assert [line["amount"] for line in doc["lines"]] == [9000, 900]
+
+
+def test_a_label_in_two_languages_keeps_the_hindi_half_out_of_the_value():
+    row = "Wl / Patient: Kishor Bhalerao SY / Age: 44 fet / Sex: M"
+    found = read("Example Hospital\nFINAL BILL\n" + row)["observations"]
+    assert found["patient_name"]["value"] == "Kishor Bhalerao" and found["age"]["value"] == "44"
+    # Here the slash only separates two facts, so nothing is dropped.
+    found = read("FINAL BILL\nPatient: Kishor Bhalerao / Age: 44 / Sex: M")["observations"]
+    assert found["patient_name"]["value"] == "Kishor Bhalerao" and found["age"]["value"] == "44"
+
+
+@pytest.mark.parametrize("sure, flags", [(94, ["name_age_mismatch"]), (60, [])])
+def test_a_clear_name_counts_even_when_the_rest_of_its_row_is_smudged(sure, flags):
+    docs = documents("FINAL BILL Bill No: H3\nPatient: Kishor Bhalerao\nTotal 900.00", SUMMARY)
+    row = docs[0]["rows"][1]
+    row["confidence"] = 57
+    row["sure"] = [("Wl", 9), ("Patient:", 90), ("Kishor", sure), ("Bhalerao", 95)]
+    assert combine(docs, MEMBER, {})["flags"] == flags
+
+
+@pytest.mark.parametrize("times", ["4 x 7,500", "4x7,500", "4x 7,500", "4 x.7,500", "4 7,500"])
+def test_a_room_rate_printed_as_days_times_rent(times):
+    doc = read(f"FINAL BILL\nDescription Amount\nSingle A/C room {times} 30,000\nTotal 30,000")
+    assert doc["room"]["rate"] == 7500 and doc["room"]["days"] == 4
+    assert doc["lines"][0]["label"] == "Single A/C room"
+
+
+def test_a_title_is_not_half_of_a_clear_name():
+    docs = documents("FINAL BILL Bill No: H4\nPatient: Mrs. Example Gs\nTotal 900.00", SUMMARY)
+    row = docs[0]["rows"][1]
+    row["confidence"] = 57
+    row["sure"] = [("Patient:", 90), ("Mrs.", 93), ("Example", 95), ("Gs", 0)]
+    assert combine(docs, MEMBER, {})["flags"] == []
+
+
+def test_a_table_heading_beside_a_side_panel_is_not_the_patient():
+    found = read("LEDGER BILL Bill No: L9\nPatient Name Service rendered Debit (Rs) Running bal.")
+    assert "patient_name" not in found["observations"]
+
+
+def test_a_misread_digit_is_repaired_from_the_same_row_and_a_forged_total_is_not():
+    bill = """TAX INVOICE
+Invoice No: G7
+Description Qty Gross Disc GST Net
+Nursing 3 2,700.00 - Nil - 2,700.00
+Medicines 1 4,100.00 - 5% 205.00 4,305.00
+Platelet concentrate 1 7,925.00 - Nil - 1,925.00
+GST 205.00
+Invoice total 14,930.00"""
+    doc = read(bill)
+    extract.repair_digit(doc)
+    assert [line["amount"] for line in doc["lines"]] == [2700, 4305, 7925]
+    # No figure on any row explains this total, so the difference stays visible.
+    forged = read(bill.replace("1,925.00", "7,925.00").replace("14,930", "19,930"))
+    before = [line["amount"] for line in forged["lines"]]
+    extract.repair_digit(forged)
+    assert [line["amount"] for line in forged["lines"]] == before

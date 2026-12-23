@@ -47,7 +47,14 @@ These are regression results. The claims guided the fixes, so they say nothing a
 - A row lost before "Carried forward" looked like a forged total, and so did the summary lines of a tax invoice.
 - Eight right amounts went to an officer only because our word list did not know an item, such as "CBC, LFT, RFT" or a femoral component.
 
-The fixes were checked on the laptop. None of the 218 practice answers changed, and none of the 20 labelled claims is wrong. Exam 6 itself has not been run again with the hosted model.
+**Exam 6 after the fixes, without any AI model.** We worked through all 20 misses on the laptop with page reading alone, so this shows what survives when the hosted model is down. The claims guided the fixes, so it says nothing about new ones.
+
+| Exam 6 | Decisions | Payable exact | Wrong approvals | Wrong rejections | Needless queries | False fraud flags | Missed fraud |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| First attempt, hosted model, on the server | 20/40 | 28/40 | 0 | 0 | 20 | 7 | 1 |
+| After fixes, no model, on the laptop | 29/40 | 35/40 | 0 | 0 | 11 | 0 | 1 |
+
+The offline run has no earlier claims on file, so the duplicate X6A24 was matched to X6A04 in a separate step. The other duplicate, X6A30, was missed because the first copy's invoice number could not be read. It still goes to an officer. In 7 of the 11 needless queries the proposed amount is already right. It has not been run again with the hosted model. None of the 278 practice claims changed its answer, and none of the 20 labelled ones is wrong.
 
 **What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
 
@@ -247,7 +254,7 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core: upload, linked evidence, a refused over-payment, acceptance, sending and reconciliation. It found one wrong chat answer, now fixed. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 248 tests. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 274 tests. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, its saved answers give the right amount on three of four when replayed on the laptop, all for an officer to confirm. The fourth, in Devanagari digits, is misread and stops. Real handwriting is not measured. |
 
 ## How to repeat this

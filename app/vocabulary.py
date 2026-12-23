@@ -112,9 +112,8 @@ SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|p
 # The treatments of clause 3.2, with the names and short forms hospitals use for them.
 LISTED = {
     "cataract": CATARACT,
-    # Lichtenstein, TAPP and TEP are operations for a groin hernia and for no other.
-    "inguinal hernia": r"inguinal herni|\bgroin herni|lichtenstein|\btapp\b"
-    r"|\btep (?:mesh|repair|herni)|\bherni\w+ (?:\w+ ){0,3}groin\b",
+    # Lichtenstein's operation is for this hernia only. "Groin hernia" may be a femoral one.
+    "inguinal hernia": r"inguinal herni|lichtenstein",
     "knee replacement": r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
     "hysterectomy": r"hysterectomy|\bndvh\b|\btah\b|\btlh\b|\blavh\b"
     r"|removal of (?:the )?(?:uterus|womb)"
