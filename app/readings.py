@@ -131,16 +131,32 @@ def tax_summary(doc, lines):
     return named and len(parts) > 1 and sum(parts) == Decimal(str(doc["total"]["amount"]))
 
 
-def vote(doc, attempts):
-    """Let readings that found the same rows vote on each amount. A misread digit loses,
-    and paise that differ between readings are speckle. A forged total still disagrees."""
+def same_rows(doc, attempts):
+    """The readings that found the same rows as this one."""
     ours = amounts(doc)
-    peers = [
+    return [
         seen
         for seen in attempts
         # A row lost above and a scrap gained below keep the length and move every amount.
         if len(seen) == len(ours) and sum(a == b for a, b in zip(ours, seen)) * 2 >= len(ours)
     ]
+
+
+def outvoted(doc, attempts):
+    """True when most readings saw another amount in some row. One misread digit can make a bill
+    match a forged total, so a sum that needs the rarer reading proves nothing by itself."""
+    for ours, *seen in zip(amounts(doc)[:-1], *same_rows(doc, attempts)):
+        votes = Counter(int(amount) for amount in seen)
+        most = max(votes.values(), default=0)
+        if most > 1 and most > votes[int(ours)]:
+            return True
+    return False
+
+
+def vote(doc, attempts):
+    """Let readings that found the same rows vote on each amount. A misread digit loses,
+    and paise that differ between readings are speckle. A forged total still disagrees."""
+    peers = same_rows(doc, attempts)
     proven = balancing(peers)
     if not proven and doc["lines"] and re.match(TAX_ROW, doc["lines"][-1]["label"], re.I):
         # The rows of a tax invoice often include the tax that is summed up below them.
@@ -305,6 +321,8 @@ def read_document(image, page):
             item["value"] = max(votes, key=lambda value: (votes[value], value == item["value"]))
     if doc["kind"] == "bill":
         doc["reads"] = attempts
+        if outvoted(doc, attempts) and REPAIRED not in doc["issues"]:
+            doc["issues"].append(REPAIRED)
         restore_row(doc, reads)
         if "bill_number" not in doc["observations"] and (found := heading_number(jpeg)):
             value, row = found

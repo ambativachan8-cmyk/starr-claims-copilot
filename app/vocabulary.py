@@ -69,7 +69,7 @@ EXCLUDED_ITEMS = {
     "toiletries": r"toiletr|hygiene|\bsoap\b|shampoo|tooth ?(?:brush|paste)",
     "attendant charges": ATTENDANT,
     "diet charges for attendant": ATTENDANT,
-    "documentation charges": r"documentation|\bmrd\b|medical records?\b|\b(?:case|patient) (?:file|paper)|\bfile charge|xerox|photo ?cop|stationery",
+    "documentation charges": r"documentation|\bmrd\b|medical records?\b|record room|\b(?:case|patient) (?:file|paper)|\bfile charge|xerox|photo ?cop|stationery",
     "gloves": r"gloves?\b",
     "telephone charges": r"telephone|\bphone\b|\b(?:std|isd)\b|\blocal calls?\b",
     "cosmetic charges": r"cosmetic(?! surg)",
@@ -85,7 +85,7 @@ EXPENSES = [
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     (
         "linked",
-        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|medical officer|\bdmo\b|\brounds?\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
+        r"nurs|\bsisters?\b|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|medical officer|\bdmo\b|\brounds?\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
         # "Pre-operative blood tests" says when, not what.
         r"|(?<!pre)(?<!pre.)(?<!post)(?<!post.)(?<!peri)(?<!peri.)(?<!intra)(?<!intra.)operat",
     ),

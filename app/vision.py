@@ -168,8 +168,9 @@ def place(doc, index, text, seen=False):
     return where if seen else where | dict(unseen=True)
 
 
-def merge_facts(doc, answer, elsewhere_printed=frozenset()):
-    """elsewhere_printed holds (field, value) pairs that OCR read on the other pages."""
+def merge_facts(doc, answer, others=()):
+    """others are the pages beside this one, as OCR read them."""
+    dates = {(f, item["value"]) for other in others for f, item in other["facts"].items()}
     for field in FIELDS:
         raw = answer.get(field)
         if raw in (None, ""):
@@ -184,7 +185,10 @@ def merge_facts(doc, answer, elsewhere_printed=frozenset()):
         index = row_with(doc, test, value)
         seen = index is not None or elsewhere(doc, test, value)
         # The model sees one page at a time. A date it shares with another page is no guess.
-        seen |= field.endswith("_date") and (field, value) in elsewhere_printed
+        seen |= field.endswith("_date") and (field, value) in dates
+        # "Lap appendicectomy" on the bill confirms the operation in the summary.
+        if field == "procedure" and len(name := max(re.findall(r"\w+", value), key=len)) > 7:
+            seen |= any(has_words(text, name) for other in others for text in other["texts"])
         # What OCR read clearly stands, unless the model's value is in the OCR text too.
         if seen or confidence(doc, field) < 80:
             ours = doc["observations"].get(field, {}).get("value", value)
@@ -340,12 +344,12 @@ def merge_bill(doc, answer):
         doc["issues"].append("Confirm the bill amounts, which OCR could not fully read")
 
 
-def merge(doc, answer, elsewhere_printed=frozenset()):
+def merge(doc, answer, others=()):
     """Improve one page in place. Returns nothing, so a rejected answer changes nothing."""
     kind = answer.get("kind")
     if doc["kind"] not in ("bill", "discharge") and kind in KINDS:
         doc["kind"] = kind
-    merge_facts(doc, answer, elsewhere_printed)
+    merge_facts(doc, answer, others)
     if doc["kind"] == "bill":
         merge_bill(doc, answer)
     doc["second_reading"] = True
@@ -376,13 +380,13 @@ def read_again(docs, images):
 
     with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(attempt, order))
-    printed = {
-        doc["page"]: {(field, item["value"]) for field, item in doc["observations"].items()}
-        for doc in docs
-    }
+    printed = [
+        dict(page=d["page"], facts=dict(d["observations"]), texts=[r["text"] for r in d["rows"]])
+        for d in docs
+    ]
     for doc, answer in zip(order, answers):
         if answer:
-            others = set().union(*(facts for page, facts in printed.items() if page != doc["page"]))
+            others = [page for page in printed if page["page"] != doc["page"]]
             try:
                 merge(doc, answer, others)
             except (ValueError, TypeError, AttributeError, InvalidOperation):

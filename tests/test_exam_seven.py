@@ -5,6 +5,7 @@ import pytest
 from app import clauses, config, vision
 from app.combine import combine
 from app.extract import CONTRADICTED, parse
+from app.readings import outvoted
 from app.rules import adjudicate
 from app.vocabulary import expense
 from tests.test_core import policy
@@ -81,6 +82,16 @@ def test_zeros_that_ocr_reads_as_letters_or_eights():
     assert "Check advance or discount on the bill" in real["issues"]
 
 
+def test_one_misread_digit_cannot_hide_a_forged_total():
+    # The rows really add up to 8,000. One reading took 3,000 for 4,000 and so met the total.
+    text = HEAD + "Description Amount\nNursing 5,000.00\nMedicines {}\nTotal 9,000.00"
+    met = documents(text.format("4,000.00"))[0]
+    twice = [5000, 3000, 9000]
+    assert outvoted(met, [twice, twice, [5000, 4000, 9000]])
+    # A single other reading is the misread one that made us look again.
+    assert not outvoted(met, [twice, [5000, 4000, 9000]])
+
+
 @pytest.mark.parametrize(
     "label, kind",
     [
@@ -92,6 +103,8 @@ def test_zeros_that_ocr_reads_as_letters_or_eights():
         ("Duty medical officer round", "linked"),
         ("RL / NS 500ml", "covered"),
         ("Private room rent", "room"),
+        ("Record room charges", "excluded"),
+        ("Ward sister care", "linked"),
         # The policy names none of these, so nobody but an officer may settle them.
         ("Physiotherapy", "unknown"),
         ("Ambulance", "unknown"),
@@ -168,6 +181,16 @@ def test_a_date_the_model_shares_with_another_page_corrects_a_misread_one(monkey
     docs = documents(bill, SUMMARY)
     vision.read_again(docs, [b"", b""])
     assert docs[0]["observations"]["admission_date"]["value"] == "2026-06-20"
+
+
+def test_the_bill_confirms_an_operation_only_the_model_could_read(monkeypatch):
+    read = dict(kind="discharge", procedure="Laparoscopic appendicectomy under G.A.")
+    monkeypatch.setattr(vision, "look", lambda *_, **__: read)
+    for item, sure in (("Surgeon fee - lap appendicectomy", True), ("Surgeon fee", False)):
+        docs = documents(BILL.replace("Nursing", item), SUMMARY)
+        vision.read_again(docs, [b"", b""])
+        doubts = combine(docs, MEMBER, {})["issues"]
+        assert ("Confirm the procedure on the page" not in doubts) is sure
 
 
 @pytest.mark.parametrize("rate, sure", [(900, True), (950, False)])
