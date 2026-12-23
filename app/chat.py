@@ -2,7 +2,9 @@
 
 It sees numbered evidence and must name the pieces it used. Code drops the answer when a
 piece does not exist or when a number in the answer is not printed in the pieces it named.
-The desk then falls back to its plain word search.
+A page can also print a lie, or an order to the model. So only facts that code worked out may
+back an answer about the decision or the payment. The desk otherwise falls back to its plain
+word search.
 """
 
 import re
@@ -49,6 +51,13 @@ def evidence(trace, result):
         for key, item in trace["sources"].items()
     ]
     facts += [(text, None) for text in trace["issues"] + trace["notes"]]
+    if member := trace.get("member"):
+        text = (
+            f"Core record: plan {member['Plan']}, sum insured "
+            f"{rupees(int(member['SumInsured']))}, first policy started "
+            f"{member['FirstPolicyStartDate']}, born {member['DateOfBirth']}"
+        )
+        facts.append((text, None))
     for room in trace["rooms"]:
         kind = "ICU" if room["icu"] else "Room"
         text = f"{kind} stay: {rupees(room['rate'])} a day for {room['days']} days"
@@ -70,9 +79,11 @@ def evidence(trace, result):
         if "copy_of" in doc:
             continue
         for index, row in enumerate(doc["rows"]):
-            text = f"Page {doc['page'] + 1}, {doc['kind']}: {row['text']}"
+            # On one line, or a page could forge the start of the next piece of evidence.
+            printed = " ".join(row["text"].split())
+            text = f"Page {doc['page'] + 1}, {doc['kind']}: {printed}"
             facts.append((text, dict(page=doc["page"], row=index)))
-    return facts[:400]
+    return facts
 
 
 COMMON = set(
@@ -80,6 +91,10 @@ COMMON = set(
     "there any claim show tell much many has have his her its bill page policy clause "
     "cover covered hospital charge charges charged".split()
 )
+
+
+# Nearly every claim has these, so sharing them with a question proves nothing.
+WEAK = {"patien", "name", "number", "date"}
 
 
 def words(text):
@@ -90,17 +105,19 @@ def words(text):
 
 
 def search(trace, result, asked):
-    """The best matching fact without a model. A rare word counts for more. In a
-    tie, checked facts and policy beat raw page text, then the shorter fact wins."""
+    """The best matching fact without a model. A rare word counts for more. In a tie, checked
+    facts beat policy, policy beats raw page text, and then the shorter fact wins."""
     facts = [(fact, words(fact[0])) for fact in evidence(trace, result)[1:]]
     spread = {word: sum(word in seen for _, seen in facts) for word in asked}
-    if sum(not count for count in spread.values()) * 2 > len(asked):
-        # "Patient's blood group" shares one word with the patient's name. That is no answer.
+    telling = [count for word, count in spread.items() if word not in WEAK]
+    if telling and telling.count(0) * 2 >= len(telling):
+        # "Patient's phone number" shares two words with other facts. That is no answer.
         return None
     scores = [
         (
             sum(1 / spread[w] for w in asked & seen),
             not text.startswith("Page "),
+            not text.startswith("Policy clause"),
             -len(seen),
         )
         for (text, _), seen in facts
@@ -120,11 +137,36 @@ def place(cite):
     return int(re.fullmatch(r"E([1-9]\d*)", cite)[1]) - 1
 
 
+PAYMENT = re.compile(r"\bpa(?:y|id)")
+VERDICT = re.compile(r"approv|reject|\bden(?:y|ied)|partial|in full")
+
+
+def carried(text, used):
+    """Whether the evidence carries this answer. A page can print a lie about the decision or
+    the payment, so those need a fact that code worked out. A fact without a place on a page
+    is the desk's own, and so are the amounts of a room or a bill line."""
+    own = [fact for fact, place in used if place is None]
+    amounts = ("Bill line ", "Room stay: ", "ICU stay: ")
+    worked_out = own + [fact for fact, place in used if place and fact.startswith(amounts)]
+    verdicts = set(VERDICT.findall(text.lower()))
+    trusted = verdicts or PAYMENT.search(text.lower())
+    known = " ".join(worked_out if trusted else [fact for fact, _ in used])
+    return (
+        bool(known)
+        and numbers(text) <= numbers(known)
+        and all(verdict in " ".join(own).lower() for verdict in verdicts)
+    )
+
+
+# A claim of fifty pages has more rows than a model reads well. The word search sees them all.
+MOST_FACTS = 400
+
+
 def grounded(trace, result, question):
     """An answer with its sources, or None when the evidence does not carry it."""
     if not (config.LLM_ENABLED and config.READER_MODEL):
         return None
-    facts = evidence(trace, result)
+    facts = evidence(trace, result)[:MOST_FACTS]
     listing = "\n".join(f"E{n}: {text}" for n, (text, _) in enumerate(facts, 1))
     prompt = f"Evidence:\n{listing}\n\nQuestion: {question}"
     try:
@@ -140,9 +182,7 @@ def grounded(trace, result, question):
         AttributeError,
     ):
         return None
-    if not text or not used:
-        return None
-    if not numbers(text) <= numbers(" ".join(fact for fact, _ in used)):
+    if not text or not carried(text, used):
         return None
     sources = [dict(where, text=fact) for fact, where in used if where]
     quotes = [fact for fact, where in used if not where]

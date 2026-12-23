@@ -255,12 +255,14 @@ def answer(job, question):
         known = set().union(*(chat.words(fact) for fact, _ in chat.evidence(trace, job.result)))
         if asked - ABOUT_MONEY - known:
             return dict(text=NO_EVIDENCE)
-        if reduced and cuts:
+        if cuts and re.search(r"\bwhy\b|deduct|reduc|\bless|\blow", text):
             largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
             return dict(
                 source=largest,
                 text=f"Largest deduction · {largest['label']} fell from {rupees(largest['amount'])} to {rupees(largest['payable'])}. {largest['reason']} · §{', '.join(largest['codes'])}",
             )
+        if reduced:
+            return dict(text=chat.evidence(trace, job.result)[0][0])
     if "total" in text or "billed" in text:
         for doc in trace["docs"]:
             if "total" in doc:
@@ -272,6 +274,18 @@ def answer(job, question):
         text, where = found
         return dict(text=text, sources=[dict(where, text="Open")] if where else [])
     return dict(text=NO_EVIDENCE)
+
+
+def reply_to(job, question):
+    """Chat sees one claim. "Why was CLM002 rejected?" must not be answered with this one's
+    proposal, so a claim or policy number that is not printed in this claim is refused."""
+    named = re.findall(r"\b(?!rs|inr)[a-z]+[-_/]?\d{3,}|\bclaim \d{3,}", question.lower())
+    facts = " ".join(fact for fact, _ in chat.evidence(job.trace, job.result))
+    known = re.sub(r"[^a-z0-9]", "", f"{job.claim_id} {job.policy_number} {facts}".lower())
+    named = [re.sub(r"[^a-z0-9]", "", name.removeprefix("claim ")) for name in named]
+    if any(name not in known for name in named):
+        return dict(text=f"I can only answer about {job.claim_id}. Open the other claim to ask")
+    return chat.grounded(job.trace, job.result, question) or answer(job, question)
 
 
 def open_query(job):
@@ -314,11 +328,7 @@ def detail(request, key, question=""):
             earlier=earlier,
             refresh=job.status in ("queued", "processing") or job.sync == "Pending",
             question=question,
-            reply=(
-                chat.grounded(job.trace, job.result, question) or answer(job, question)
-            )
-            if question and job.trace
-            else None,
+            reply=reply_to(job, question) if question and job.trace else None,
             follow_up=open_query(job),
             writes=config.SOAP_WRITES and job.channel != "eval",
             hook_only=config.SOAP_WRITES and job.channel == "eval",
