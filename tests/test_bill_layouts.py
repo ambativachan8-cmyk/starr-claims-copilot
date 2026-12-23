@@ -302,8 +302,10 @@ Invoice total 14,930.00"""
     doc = read(bill)
     extract.repair_digit(doc)
     assert [line["amount"] for line in doc["lines"]] == [2700, 4305, 7925]
-    # No figure on any row explains this total, so the difference stays visible.
-    forged = read(bill.replace("1,925.00", "7,925.00").replace("14,930", "19,930"))
-    before = [line["amount"] for line in forged["lines"]]
-    extract.repair_digit(forged)
-    assert [line["amount"] for line in forged["lines"]] == before
+    # No figure on any row explains 19,930. For 14,725 the medicines before tax would, but
+    # 4,100 is not a misread 4,305. Both differences stay visible.
+    for total in ("19,930", "14,725"):
+        forged = read(bill.replace("1,925.00", "7,925.00").replace("14,930", total))
+        before = [line["amount"] for line in forged["lines"]]
+        extract.repair_digit(forged)
+        assert [line["amount"] for line in forged["lines"]] == before and extract.mismatch(forged)
