@@ -121,10 +121,10 @@ def judge(monkeypatch, *answers, bill=BILL, model="hosted"):
 
 def test_two_answers_that_agree_settle_a_small_line(monkeypatch):
     result, doubt, trace, asked = judge(monkeypatch, "covered", "consumables")
-    assert not doubt and result["payable_amount"] == 40000
+    assert not doubt and result["payable_amount"] == 36000  # 10% co-pay at 61
     assert "“consumables”" in trace["lines"][-1]["reason"]
     result, doubt, trace, _ = judge(monkeypatch, "excluded", "toiletries")
-    assert not doubt and result["payable_amount"] == 39000
+    assert not doubt and result["payable_amount"] == 35100
     assert trace["lines"][-1]["codes"] == ["5.1"]
 
 
