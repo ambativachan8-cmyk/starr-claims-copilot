@@ -29,7 +29,8 @@ def build_status_url(request: Request, job_id: str) -> str:
     return f"{base_url}/api/eval/claims/{job_id}"
 
 
-@router.post("/claims", response_model=EvalClaimAccepted)
+# Fifty links of the longest length we accept fit in this many times over.
+@router.post("/claims", response_model=EvalClaimAccepted, max_body_size=1024 * 1024)
 def submit_claim(
     claim_request: EvalClaimRequest, request: Request
 ) -> EvalClaimAccepted:
@@ -47,6 +48,7 @@ def get_claim_status(job_id: str) -> EvalClaimStatus:
     require_hook_enabled()
     with SessionFactory() as session:
         job = session.get(EvalJob, job_id)
-        if job is None:
+        # An officer's own upload is not public, even to someone who has its review link.
+        if job is None or job.channel != "eval":
             raise HTTPException(status_code=404, detail="Unknown job id")
         return EvalClaimStatus(status=job.status, result=job.result)

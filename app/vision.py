@@ -326,7 +326,16 @@ def read_again(docs, images):
         try:
             # OCR knows only English print, so a page it can hardly read is something else.
             return look(images[doc["page"]], by_hand=real_words(doc["rows"]) < 8)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
+        except (
+            httpx.HTTPError,
+            ValueError,
+            KeyError,
+            TypeError,
+            IndexError,
+            AttributeError,
+            OSError,
+        ):
+            # Also a reply of the wrong shape, or a full disk under the spending record.
             return None
 
     with ThreadPoolExecutor(4) as pool:

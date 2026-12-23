@@ -23,6 +23,7 @@ from fastapi.security import HTTPBasic
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageDraw
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import aliased
 
 from app import chat, config
 from app.database import SessionFactory
@@ -351,11 +352,31 @@ def sync(request: Request, key: str):
             or job.sync not in ("Not sent", "Check status")
         ):
             raise HTTPException(409, "Core push unavailable")
-        sent = session.scalar(
-            select(func.count()).select_from(EvalJob).where(EvalJob.sync != "Not sent")
+        # The same claim uploaded twice makes two reviews, and the core would record both.
+        # After a query, the hospital's answer comes in a new upload, so that one may follow.
+        other = aliased(EvalJob)
+        decided = select(other.id).where(
+            other.claim_id == job.claim_id,
+            other.id != key,
+            other.sync != "Not sent",
+            other.action["decision"].as_string() != "query",
         )
-        if job.sync == "Not sent" and sent >= config.SOAP_WRITE_LIMIT:
-            raise HTTPException(409, "Core write limit reached")
-        job.sync = "Pending"
+        if session.scalar(decided):
+            raise HTTPException(409, "Another review of this claim was already sent")
+        # Checked in the same statement that sends, so simultaneous clicks cannot pass.
+        sent = select(func.count(other.id)).where(other.sync != "Not sent")
+        changed = session.execute(
+            update(EvalJob)
+            .where(
+                EvalJob.id == key,
+                EvalJob.sync == job.sync,
+                ~decided.exists(),
+                (EvalJob.sync == "Check status")
+                | (sent.scalar_subquery() < config.SOAP_WRITE_LIMIT),
+            )
+            .values(sync="Pending")
+        )
+        if not changed.rowcount:
+            raise HTTPException(409, "Core write limit reached or already sent")
         log(session, job, "Requested core sync", request.state.officer)
     return RedirectResponse(f"/review/{key}", 303)

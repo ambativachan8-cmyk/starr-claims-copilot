@@ -11,7 +11,13 @@ connect_arguments = (
     {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 )
 
-engine = create_engine(DATABASE_URL, connect_args=connect_arguments, pool_pre_ping=True)
+# A database error would otherwise print its values, such as signed links, in the log.
+engine = create_engine(
+    DATABASE_URL,
+    connect_args=connect_arguments,
+    pool_pre_ping=True,
+    hide_parameters=True,
+)
 
 
 if DATABASE_URL.startswith("sqlite"):

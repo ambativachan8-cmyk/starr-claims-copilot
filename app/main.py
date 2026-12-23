@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException
 from app.desk import router as desk_router, templates
 
 from app.database import create_tables
+from app.files import MAX_BATCH
 from app.eval_hook import router as eval_hook_router
 from app.worker import start_worker_thread
 
@@ -31,7 +32,13 @@ async def lifespan(app: FastAPI):
     stop_worker()
 
 
-app = FastAPI(title="Starr Health Claims Copilot", lifespan=lifespan)
+# FastAPI reads a whole body before it checks the login, so anyone could fill the memory or
+# the disk. The extra megabyte is for the form around the files. The API has its own limit.
+app = FastAPI(
+    title="Starr Health Claims Copilot",
+    lifespan=lifespan,
+    max_body_size=MAX_BATCH + 1024 * 1024,
+)
 app.include_router(eval_hook_router)
 app.include_router(desk_router)
 app.mount(

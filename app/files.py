@@ -2,7 +2,9 @@
 
 import ipaddress
 import socket
+import threading
 import time
+from contextlib import contextmanager
 from urllib.parse import urljoin, urlsplit
 import httpx
 
@@ -10,6 +12,7 @@ from app import config
 
 MAX_FILE = 12 * 1024 * 1024
 MAX_BATCH = 64 * 1024 * 1024
+MAX_SECONDS = 30
 
 
 # Reading the certificate store takes far longer than opening a connection, so do it once.
@@ -71,21 +74,39 @@ def download(value):
             time.sleep(2**attempt)
 
 
+@contextmanager
+def deadline(client):
+    """The timeout of 12 seconds is for each wait. A server that sends its headers one letter
+    a second never reaches it and would hold the worker for hours. Closing ends the wait."""
+    expired = threading.Event()
+    timer = threading.Timer(MAX_SECONDS, lambda: (expired.set(), client.close()))
+    timer.start()
+    try:
+        yield
+    except (httpx.HTTPError, RuntimeError, OSError) as error:
+        if expired.is_set():
+            raise ValueError("Download limit") from error
+        raise
+    finally:
+        timer.cancel()
+
+
 def fetch(value, attempt=0, hops=3):
     url, options = target(value, attempt)
     data = bytearray()
-    start = time.monotonic()
     with (
         httpx.Client(verify=TLS, trust_env=False, timeout=12) as client,
+        deadline(client),
         client.stream("GET", url, **options) as response,
     ):
-        if response.is_redirect and hops:
+        # Some 3xx answers, such as 304, give no other address. Those are refusals.
+        if response.has_redirect_location and hops:
             return fetch(
                 urljoin(value, response.headers["location"]), attempt, hops - 1
             )
         response.raise_for_status()
         for chunk in response.iter_raw(65536):
-            if len(data) + len(chunk) > MAX_FILE or time.monotonic() - start > 30:
+            if len(data) + len(chunk) > MAX_FILE:
                 raise ValueError("Download limit")
             data.extend(chunk)
     return bytes(data)

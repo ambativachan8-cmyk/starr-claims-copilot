@@ -5,6 +5,7 @@ import time
 from xml.etree import ElementTree as XML
 
 import httpx
+from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from app import config
@@ -15,6 +16,13 @@ NS = "http://starrhealth.example/core/v1"
 
 class CoreFault(Exception):
     pass
+
+
+def expect(result, field):
+    """A maintenance page can arrive as a normal reply. Without its main field, it is a fault."""
+    if not result.get(field):
+        raise CoreFault("SOAP_FAULT")
+    return result
 
 
 class Core:
@@ -40,7 +48,10 @@ class Core:
         )
         if response.status_code in (429, 502, 503, 504):
             raise CoreFault("SYSTEM_BUSY")
-        root = fromstring(response.content)
+        try:
+            root = fromstring(response.content)
+        except DefusedXmlException:
+            raise CoreFault("SOAP_FAULT") from None
         result = {
             item.tag.split("}")[-1]: (item.text or "").strip()
             for item in root.iter()
@@ -69,11 +80,12 @@ class Core:
                 ):
                     if not os.getenv("SOAP_USER") or not os.getenv("SOAP_PASSWORD"):
                         raise CoreFault("NOT_CONFIGURED")
-                    self.token = self.exchange(
+                    login = self.exchange(
                         "Login",
                         Username=os.environ["SOAP_USER"],
                         Password=os.environ["SOAP_PASSWORD"],
-                    )["SessionToken"]
+                    )
+                    self.token = expect(login, "SessionToken")["SessionToken"]
                     self.calls = 0
                     self.expires = time.monotonic() + 270
                 self.calls += 1
@@ -91,13 +103,13 @@ class Core:
             time.sleep(0.25 * 2**attempt)
 
     def policy(self, number):
-        result = self.call("GetPolicy", PolicyNumber=number)
-        if result.get("PolicyNumber") != number:
+        result = expect(self.call("GetPolicy", PolicyNumber=number), "PolicyNumber")
+        if result["PolicyNumber"] != number:
             raise CoreFault("POLICY_MISMATCH")
         return result
 
     def push(self, claim_id, action):
-        return self.call(
+        receipt = self.call(
             "SubmitClaimDecision",
             ClaimId=claim_id,
             Decision=action["decision"].upper(),
@@ -105,6 +117,8 @@ class Core:
             Remarks="Officer reviewed",
             RequestId=action["request_id"],
         )
+        # Kept without a reference, it would look sent and never be sent again.
+        return expect(receipt, "ReferenceNumber")
 
     def status(self, claim_id):
         return self.call("GetClaimStatus", ClaimId=claim_id)
