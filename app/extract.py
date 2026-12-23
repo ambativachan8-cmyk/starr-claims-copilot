@@ -600,6 +600,52 @@ def quantity_under(doc, text, source):
     return True
 
 
+def read_room(doc, text, source):
+    """Note the room a row speaks of. Return its daily rate and days, or zeros."""
+    beds = rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}"
+    if not re.search(beds, text, re.I) or re.search(ATTENDANT, text, re.I):
+        return 0, 0
+    room = doc.setdefault("room", dict(icu=False, **source))
+    room["icu"] |= bool(re.search(ICU, text, re.I))
+    for pattern in ROOM_RATES:
+        if match := re.search(pattern, text, re.I):
+            rate, days = float(number(match["rate"])), int(match["days"])
+            room.update(rate=rate, days=days, **source)
+            return rate, days
+    return 0, 0
+
+
+def read_stay(doc, label, amount, rate, days, source):
+    """Check quantity × rate = amount. Return the label and the daily rate, if this is a room."""
+    # "ICU (2 days @ Rs 11,000) 22,000" proves its own rate, so several stays can be told apart.
+    stay = dict(rate=rate) if rate and rate * days == amount else {}
+    if columns := QUANTITY_RATE.match(label):
+        quantity, rate = int(columns[2]), number(columns[3])
+        if quantity * rate == amount:
+            label = columns[1]
+            if expense(label) == "room":
+                room = doc.setdefault("room", dict(icu=False, **source))
+                stay = dict(rate=float(rate))
+                room.update(stay, days=quantity, **source)
+        elif quantity:
+            # One digit misread in both the row and the total still adds up. This does not.
+            doc["issues"].append(CONTRADICTED)
+    elif expense(label) == "room" and (columns := QUANTITY_GROSS.search(label)):
+        quantity, gross = int(columns[1]), number(columns[2])
+        if quantity and gross == amount and not amount % quantity:
+            stay = dict(rate=float(amount / quantity))
+    return label, stay
+
+
+def clean_label(label):
+    """The name of an expense without its date, code, serial number and stray figures."""
+    label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
+    # Remove a serial number, even when "7" was read as "is" or "(7 |".
+    label = SERIAL.sub("", label)
+    label = re.sub(r"[\s\d$.,]{4,}$|\s(?:\d{1,3}|[a-z])$", "", label) or label
+    return re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
+
+
 def read_bill_row(doc, text, source, in_table):
     """Add a line, room or total to the bill. Return whether we are inside the table."""
     text = restore_times(text)
@@ -608,16 +654,7 @@ def read_bill_row(doc, text, source, in_table):
         moved = amount_last(text)
         in_table = in_table or moved != text and expense(text) != "unknown"
         text = moved
-    rate = days = 0
-    beds = rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}"
-    if re.search(beds, text, re.I) and not re.search(ATTENDANT, text, re.I):
-        room = doc.setdefault("room", dict(icu=False, **source))
-        room["icu"] |= bool(re.search(ICU, text, re.I))
-        for pattern in ROOM_RATES:
-            if match := re.search(pattern, text, re.I):
-                rate, days = float(number(match["rate"])), int(match["days"])
-                room.update(rate=rate, days=days, **source)
-                break
+    rate, days = read_room(doc, text, source)
     if re.search(
         r"(?:particulars|description|service|item|charge).*(?:amount|rate|value)"
         r"|^\W*(?:s\.?\s?)?no\.?\s+(?:particulars|description)\b"
@@ -683,31 +720,10 @@ def read_bill_row(doc, text, source, in_table):
         if re.search(r"\d[.,]\d\d\b", label):
             doc["issues"].append(UNREADABLE)
         return in_table
-    # "ICU (2 days @ Rs 11,000) 22,000" proves its own rate, so several stays can be told apart.
-    stay = dict(rate=rate) if rate and rate * days == amount else {}
-    if columns := QUANTITY_RATE.match(label):
-        quantity, rate = int(columns[2]), number(columns[3])
-        if quantity * rate == amount:
-            label = columns[1]
-            if expense(label) == "room":
-                room = doc.setdefault("room", dict(icu=False, **source))
-                stay = dict(rate=float(rate))
-                room.update(stay, days=quantity, **source)
-        elif quantity:
-            # One digit misread in both the row and the total still adds up. This does not.
-            doc["issues"].append(CONTRADICTED)
-    elif expense(label) == "room" and (columns := QUANTITY_GROSS.search(label)):
-        quantity, gross = int(columns[1]), number(columns[2])
-        if quantity and gross == amount and not amount % quantity:
-            stay = dict(rate=float(amount / quantity))
-    label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
-    # Remove a serial number, even when "7" was read as "is" or "(7 |".
-    label = SERIAL.sub("", label)
-    label = re.sub(r"[\s\d$.,]{4,}$|\s(?:\d{1,3}|[a-z])$", "", label) or label
-    label = re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
+    label, stay = read_stay(doc, label, amount, rate, days, source)
     if amount != int(amount):
         doc["issues"].append(PAISE)
-    doc["lines"].append(dict(label=label, amount=float(amount), **stay, **source))
+    doc["lines"].append(dict(label=clean_label(label), amount=float(amount), **stay, **source))
     return True
 
 

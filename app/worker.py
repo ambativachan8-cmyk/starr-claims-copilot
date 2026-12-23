@@ -174,85 +174,82 @@ def mark_copy(session, copy, owner, reason):
     log(session, copy, f"{note}, which {reason}")
 
 
+def download_files(job, progress, notes):
+    """Yield each file of an evaluation claim, or empty bytes for one we cannot get."""
+    dead_hosts, wasted, received = set(), 0, False
+    for n, url in enumerate(job.file_urls, 1):
+        progress(f"Downloading {n} of {len(job.file_urls)}")
+        start = perf_counter()
+        host = url.split("/")[2]
+        skip = host in dead_hosts or wasted > DEAD_LINK_SECONDS
+        try:
+            data = b"" if skip else download(url)
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as error:
+            rejected = isinstance(error, (ValueError, httpx.InvalidURL))
+            if not rejected and job.attempts < config.MAX_JOB_ATTEMPTS:
+                raise
+            # Report the missing file to an officer beside the pages we do have.
+            data = b""
+            wasted += perf_counter() - start
+            # A host we cannot reach is not asked again in this attempt. One that
+            # answers slowly or refuses a single file still gets its other files.
+            if isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout, OSError)):
+                dead_hosts.add(host)
+        notes["download"] += perf_counter() - start
+        received = received or bool(data)
+        yield data
+    if not received:
+        raise ValueError("No file downloaded")
+
+
+def find_policy(job, notes):
+    """Ask the core for the policy. Return None when it has none or stays out of reach."""
+    try:
+        return core.policy(job.policy_number)
+    except (CoreFault, httpx.HTTPError, ParseError) as error:
+        permanent = str(error) in (
+            "NOT_CONFIGURED",
+            "POLICY_NOT_FOUND",
+            "INVALID_REQUEST",
+            "POLICY_MISMATCH",
+        )
+        if not permanent and job.attempts < config.MAX_JOB_ATTEMPTS:
+            raise
+        # Missing credentials are our fault, not the core's answer about this policy.
+        notes["core_unavailable"] = not permanent or str(error) == "NOT_CONFIGURED"
+        return None
+
+
 def process_job(job):
     folder = config.STATE / job.id
     folder.mkdir(exist_ok=True)
-    download_seconds = 0
-    core_unavailable = False
+    notes = dict(download=0, core_unavailable=False)
 
     def progress(label):
         restart_if_stuck()
         with SessionFactory.begin() as session:
             session.get(EvalJob, job.id).progress = label
 
-    def blobs():
-        nonlocal download_seconds
-        if job.channel != "eval":
-            for file in sorted(folder.glob("input-*")):
-                yield file.read_bytes()
-        else:
-            dead_hosts, wasted, received = set(), 0, False
-            for n, url in enumerate(job.file_urls, 1):
-                progress(f"Downloading {n} of {len(job.file_urls)}")
-                start = perf_counter()
-                host = url.split("/")[2]
-                skip = host in dead_hosts or wasted > DEAD_LINK_SECONDS
-                try:
-                    data = b"" if skip else download(url)
-                except (
-                    httpx.HTTPError,
-                    httpx.InvalidURL,
-                    OSError,
-                    ValueError,
-                ) as error:
-                    rejected = isinstance(error, (ValueError, httpx.InvalidURL))
-                    if not rejected and job.attempts < config.MAX_JOB_ATTEMPTS:
-                        raise
-                    # Report the missing file to an officer beside the pages we do have.
-                    data = b""
-                    wasted += perf_counter() - start
-                    # A host we cannot reach is not asked again in this attempt. One that
-                    # answers slowly or refuses a single file still gets its other files.
-                    if isinstance(
-                        error, (httpx.ConnectError, httpx.ConnectTimeout, OSError)
-                    ):
-                        dead_hosts.add(host)
-                download_seconds += perf_counter() - start
-                received = received or bool(data)
-                yield data
-            if not received:
-                raise ValueError("No file downloaded")
-
-    def lookup():
-        nonlocal core_unavailable
-        try:
-            return core.policy(job.policy_number)
-        except (CoreFault, httpx.HTTPError, ParseError) as error:
-            permanent = str(error) in (
-                "NOT_CONFIGURED",
-                "POLICY_NOT_FOUND",
-                "INVALID_REQUEST",
-                "POLICY_MISMATCH",
-            )
-            if not permanent and job.attempts < config.MAX_JOB_ATTEMPTS:
-                raise
-            # Missing credentials are our fault, not the core's answer about this policy.
-            core_unavailable = not permanent or str(error) == "NOT_CONFIGURED"
-            return None
+    if job.channel == "eval":
+        files = download_files(job, progress, notes)
+    else:
+        files = (file.read_bytes() for file in sorted(folder.glob("input-*")))
 
     def save_image(index, data):
         (folder / f"{index}.jpg").write_bytes(data)
 
     with SessionFactory() as session:
         prior = earlier_invoices(session, job)
-    result, trace, bills = analyze(blobs(), lookup, prior, save_image, progress)
-    trace["times"]["download"] = download_seconds
-    trace["times"]["ingest"] -= download_seconds
+    result, trace, bills = analyze(
+        files, lambda: find_policy(job, notes), prior, save_image, progress
+    )
+    trace["times"]["download"] = notes["download"]
+    trace["times"]["ingest"] -= notes["download"]
     # An identical later request reads this to know that the answer deserves a new run.
-    trace["core_unavailable"] = core_unavailable
+    trace["core_unavailable"] = notes["core_unavailable"]
     # Anyone can post to the evaluation address. Papers of another person, or a policy the
     # core does not know, must not turn the real patient's later claim into a "copy".
-    unknown_member = trace.get("member") is None and not core_unavailable
+    unknown_member = trace.get("member") is None and not notes["core_unavailable"]
     if unknown_member or "name_age_mismatch" in result["fraud_flags"]:
         trace["held_bills"], bills = bills, []  # They count once an officer pays the claim.
     with SessionFactory.begin() as session:
@@ -271,7 +268,8 @@ def process_job(job):
         log(
             session,
             current,
-            f"Proposed {result['decision']} · {rupees(result['payable_amount'])} · {len(trace['lines'])} lines · {trace['interpretation']['state']}",
+            f"Proposed {result['decision']} · {rupees(result['payable_amount'])} · "
+            f"{len(trace['lines'])} lines · {trace['interpretation']['state']}",
         )
         # An officer may have paid a copy while we were reading.
         for key, owner in earlier_invoices(session, current).items():
