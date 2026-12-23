@@ -220,6 +220,17 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Look again at a handwritten bill that does not add up, in larger parts. The new reading counts only when it adds up to the total seen before.
 - Remove the PostgreSQL driver, which nothing used, and a second way to run the desk locally.
 
+## 24 December 2026 · An eighth exam
+
+It scored 17 of 30 decisions and 28 of 30 amounts on first attempt, with nothing wrongly approved or rejected. [Results](EVIDENCE.md) keeps that score apart from the later ones.
+
+- Pay an interim bill once when the final bill contains it. The desk had added the two.
+- Do not take the total of one day for the total of the bill.
+- Read `.08` as `.00` when it is the only fraction on the whole bill.
+- Flag a day that no calendar has, such as 31 Nov, when it is printed twice.
+- Do not take the date on a supplier's invoice for another stay.
+- Do not ask an officer to confirm "medical management" as an operation.
+
 ## M7 · Pending
 
-The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 20:33 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 00:24 on 24 Dec it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
