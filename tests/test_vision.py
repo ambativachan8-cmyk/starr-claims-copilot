@@ -242,3 +242,44 @@ def test_words_the_model_added_do_not_prove_a_room_rate():
     answer = bill(dict(label=label, quantity=8, rate="2,500.00", amount="20,000.00"))
     found = second(BROKEN.replace("Room rent 20,000.00", "Room rent 2O,0O0.00"), answer)
     assert all(room.get("rate") != 2500 for room in found["rooms"])
+
+
+def handwritten(*amounts, total):
+    """What the model reads on a page where OCR reads nothing."""
+    names = ("Room rent", "Pharmacy", "Nursing charges")
+    lines = [dict(label=n, amount=a) for n, a in zip(names, amounts)]
+    return dict(kind="bill", bill_number="H1", lines=lines, total=total, by_hand=True)
+
+
+def test_handwriting_is_copied_with_a_digit_chart_before_the_form_is_filled(monkeypatch):
+    asked = []
+
+    def ask(guide, examples, question, shape, **limits):
+        asked.append((guide, question))
+        return {"copy": ["कुल १९,०००"]} if len(asked) == 1 else {"total": "19,000"}
+
+    monkeypatch.setattr(vision, "ask", ask)
+    assert vision.look(b"page", by_hand=True) == {"total": "19,000", "by_hand": True}
+    (_, pictures), (guide, copied) = asked
+    kinds = [part["type"] for part in pictures]
+    assert kinds == ["image_url", "text"] * 2
+    assert pictures[0]["image_url"]["url"].startswith("data:image/png;base64,")
+    # The form is filled from the copy alone, so it cannot hold more than the page.
+    assert copied == "कुल १९,०००" and "१=1" in guide
+
+
+@pytest.mark.parametrize("total", ["29,000", "21,000"])
+def test_handwriting_is_shown_but_always_confirmed(total):
+    """A Hindi 1 read as 9 changes the sum, or changes the row and the total alike."""
+    after = second("जय अस्पताल", handwritten("20,000", "5,000", "4,000", total=total))
+    assert [line["amount"] for line in after["lines"]] == [20000, 5000, 4000]
+    assert after["flags"] == []
+    assert any("Confirm the bill amounts" in issue for issue in after["issues"])
+    unbalanced = any("check the total" in issue for issue in after["issues"])
+    assert unbalanced == (total == "21,000")
+
+
+def test_a_printed_forgery_is_still_named_when_the_page_looked_handwritten():
+    forged = BILL.replace("29,500", "69,500")
+    honest = second(forged, TRANSCRIPT | dict(total="69,500.00", by_hand=True))
+    assert honest["flags"] == ["total_mismatch"]

@@ -9,6 +9,10 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+# A screenshot of an invented claim from scripts.demo, and a chart of the ten Hindi digits.
+OUR_PICTURES = ("docs/review.jpg", "app/hindi_digits.png")
+
+
 def main():
     blocked = re.compile(
         r"(^|/)(\.env(?!\.example$)|data/|_context/|\.venv/)|\.(db|jpe?g|png|pdf|zip|gguf|sqlite|log)$",
@@ -24,8 +28,7 @@ def main():
         for record in listing.decode().splitlines():
             metadata, path = record.split("\t", 1)
             blob = metadata.split()[2 if revision else 1]
-            # The one picture is a screenshot of an invented claim from scripts.demo.
-            if blocked.search(path) and path != "docs/review.jpg":
+            if blocked.search(path) and path not in OUR_PICTURES:
                 violations.append(("private file", path))
             if blob in checked:
                 continue
