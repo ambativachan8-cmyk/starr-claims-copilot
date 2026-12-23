@@ -163,13 +163,20 @@ def answer(job, question):
         return dict(text=proposal, sources=[], quotes=flags + trace["issues"])
     if re.search(r"\bwhy\b|deduct|reduc|payable|payout|\bpaid\b", text):
         cuts = [line for line in trace["lines"] if line["payable"] < line["amount"]]
-        words = [word for word in re.findall(r"[a-z]{4,}", text) if word != "charges"]
-        for line in trace["lines"]:
-            if any(word in line["label"].lower() for word in words):
-                return dict(
-                    source=line,
-                    text=f"{line['label']} · billed {rupees(line['amount'])}, payable {rupees(line['payable'])}. {line['reason']} · §{', '.join(line['codes'])}",
-                )
+        asked = chat.words(question)
+        named = [(asked & chat.words(line["label"]), line) for line in trace["lines"]]
+        # "Attendant charge" is on two rows of some bills. The closest name wins.
+        named = [
+            (len(shared), -len(chat.words(line["label"])), -number, line)
+            for number, (shared, line) in enumerate(named)
+            if shared
+        ]
+        if named:
+            line = max(named, key=lambda match: match[:3])[3]
+            return dict(
+                source=line,
+                text=f"{line['label']} · billed {rupees(line['amount'])}, payable {rupees(line['payable'])}. {line['reason']} · §{', '.join(line['codes'])}",
+            )
         if cuts:
             largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
             return dict(

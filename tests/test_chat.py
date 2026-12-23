@@ -81,3 +81,12 @@ def test_without_a_model_the_desk_still_finds_the_right_evidence(
     trace, result = claim
     job = SimpleNamespace(trace=trace, result=result)
     assert expected in desk.answer(job, question)["text"]
+
+
+def test_a_question_about_one_expense_gets_that_expense(claim):
+    trace, result = claim
+    names = ["Nursing charges", "Diet charges for attendant", "Attendant charges"]
+    rows = [trace["lines"][0] | dict(label=name) for name in names]
+    job = SimpleNamespace(trace=trace | dict(lines=rows), result=result)
+    reply = desk.answer(job, "Why was the attendant charge not paid?")
+    assert reply["text"].startswith("Attendant charges")
