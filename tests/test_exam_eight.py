@@ -83,3 +83,11 @@ def test_only_a_procedure_that_can_change_the_answer_needs_confirming(procedure,
     docs[1]["observations"]["procedure"] = dict(value=procedure, page=1, row=0, unseen=True)
     issues = combine(docs, PATIENT, {})["issues"]
     assert ("Confirm the procedure on the page" in issues) == asked
+
+
+@pytest.mark.parametrize("day, conflict", [("2026-06-16", False), ("2026-06-19", True)])
+def test_the_date_of_a_supplier_invoice_is_not_another_stay(day, conflict):
+    invoice = HEAD.replace("FINAL BILL", "TAX INVOICE").replace("Z9", "GOS/1190")
+    invoice = invoice.replace("2026-06-15", day).replace("2026-06-17", day)
+    issues = bundle(FINAL, invoice + "Implant 9,000.00\nTOTAL 9,000.00")["issues"]
+    assert any(issue.startswith("Conflicting") for issue in issues) == conflict

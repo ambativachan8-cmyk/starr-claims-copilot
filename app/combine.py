@@ -12,10 +12,12 @@ from app.extract import PAISE, UNREADABLE, adds_up_exactly, line_sum, mismatch, 
 from app.readings import amounts, confidence, name_confidence
 from app.vocabulary import INSTITUTION, expense
 
-
 NO_OPERATION = r"\W*(?:medical|conservative) (?:management|treatment|care)\W*"
 # The title of a running bill, not "Less: already paid against interim bill INT/2290".
-INTERIM = r"^(?!.*\b(?:less|paid|against|includ\w+)\b).*\b(?:interim|running|provisional) (?:hospital |ipd? )?bill\b"
+INTERIM = (
+    r"^(?!.*\b(?:less|paid|against|includ\w+)\b).*"
+    r"\b(?:interim|running|provisional) (?:hospital |ipd? )?bill\b"
+)
 NO_SUCH_DAY = r"\b(?:3[01][-/. ]+feb|31[-/. ]+(?:apr|jun|sep|nov))[a-z]*[-/., ]+20\d\d"
 
 
@@ -83,6 +85,24 @@ def no_such_day(docs):
         for match in re.finditer(NO_SUCH_DAY, row["text"], re.I)
     ]
     return found if len(found) > 1 else []
+
+
+def drop_invoice_dates(docs):
+    """An implant supplier prints one date, and the model reads it as admission and discharge.
+    Ignore it when it falls inside the stay that the summary and another bill both print."""
+
+    def stay(doc):
+        seen = doc["observations"]
+        return tuple(seen.get(key, {}).get("value") for key in ("admission_date", "discharge_date"))
+
+    bills = [doc for doc in docs if doc["kind"] == "bill"]
+    agreed = {stay(d) for d in docs if d["kind"] == "discharge"} & {stay(b) for b in bills}
+    if len(agreed) != 1 or None in (whole := agreed.pop()):
+        return
+    for bill in bills:
+        first, last = stay(bill)
+        if first and first == last and stay(bill) != whole and whole[0] <= first <= whole[1]:
+            del bill["observations"]["admission_date"], bill["observations"]["discharge_date"]
 
 
 def join_bills(docs):
@@ -279,6 +299,7 @@ def combine(docs, member, prior_bills):
             else:
                 flags.add("total_mismatch")
 
+    drop_invoice_dates(docs)
     observations = {}
     for doc in docs:
         issues.extend(i for i in doc["issues"] if doc["kind"] != "bill")
