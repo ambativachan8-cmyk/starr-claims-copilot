@@ -238,6 +238,18 @@ def right_product(rate, quantity, amount):
     return any(abs(g * (100 + tax) / 100 - amount) < 1 for g in gross for tax in GST)
 
 
+def proven_row(doc, amount, index, entry):
+    """True when the row's own figures explain its amount, None when it prints no rate."""
+    rate, quantity = money(entry.get("rate")), money(entry.get("quantity"))
+    if not rate or not quantity:
+        return None
+    if right_product(rate, quantity, amount):
+        return True
+    # "2 7,500 15,000 10% 1,500 13,500": the row prints the gross and what was taken off.
+    gross, text = rate * quantity, doc["rows"][index]["text"] if index is not None else ""
+    return gross > amount and has_amount(text, gross) and has_amount(text, gross - amount)
+
+
 def merge_bill(doc, answer):
     """Replace the bill lines only when the arithmetic and the OCR text support it."""
     lines, unseen = [], 0
@@ -302,8 +314,8 @@ def merge_bill(doc, answer):
         not seen and not nearly_printed(doc, label, amount)
         for label, amount, _, seen, _ in lines
     )
-    products = [(money(e.get("rate")), money(e.get("quantity")), a) for _, a, *_, e in lines]
-    confirm |= any(r and q and not right_product(r, q, a) for r, q, a in products)
+    proofs = [proven_row(doc, amount, index, entry) for _, amount, index, _, entry in lines]
+    confirm |= False in proofs
     doc["lines"] = []
     for label, amount, index, seen, entry in lines:
         where = place(doc, index, label, seen)
@@ -335,7 +347,7 @@ def merge_bill(doc, answer):
         where = place(doc, total_row, f"Total {total}", total_seen)
         doc["total"] = dict(label="Total", amount=float(total), **where)
     settled = {UNREADABLE, REPAIRED}
-    if balanced and all(r and q and right_product(r, q, a) for r, q, a in products):
+    if balanced and all(proofs):
         settled |= {CONTRADICTED, PAISE}  # every row and the sum prove the amounts
     doc["issues"] = [issue for issue in doc["issues"] if issue not in settled]
     if handwriting and not balanced:

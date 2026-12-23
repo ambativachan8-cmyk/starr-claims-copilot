@@ -193,6 +193,22 @@ def test_the_bill_confirms_an_operation_only_the_model_could_read(monkeypatch):
         assert ("Confirm the procedure on the page" not in doubts) is sure
 
 
+@pytest.mark.parametrize("taken_off, sure", [("900.00", True), ("700.00", False)])
+def test_a_discount_printed_inside_its_row_explains_the_amount(taken_off, sure):
+    text = HEAD + "Description Qty Rate Gross Disc Net\n"
+    text += f"Nursing 1 9000.00 9000.00 10% {taken_off} 8100.00\n"
+    text += "Medicines 1 4000.00 4000.00 0% 0.00 4000.00\nTotal 12100.00"
+    doc = documents(text)[0]
+    doc["issues"] = [CONTRADICTED]
+    lines = [
+        dict(label="Nursing", quantity=1, rate=9000, amount=8100),
+        dict(label="Medicines", quantity=1, rate=4000, amount=4000),
+    ]
+    vision.merge(doc, dict(kind="bill", lines=lines, total=12100))
+    assert [line["amount"] for line in doc["lines"]] == [8100, 4000]
+    assert (doc["issues"] == []) is sure
+
+
 @pytest.mark.parametrize("rate, sure", [(900, True), (950, False)])
 def test_rows_that_all_multiply_out_clear_a_misread_rate(rate, sure):
     text = HEAD + "Description Qty Rate Amount\nNursing 2 600.200 1200.00\n"

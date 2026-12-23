@@ -54,13 +54,17 @@ TREATMENT_EXAMPLES = [
 ITEM_GUIDE = (
     "An insurance policy names some hospital expenses. You get those names and one line of a "
     "hospital bill. Reply with the one name that means the same thing as the line, or that "
-    "the line is plainly a kind of. Copy the name exactly. Reply none when no name fits or "
-    "when you are not sure."
+    "the line is plainly one kind of. Copy the name exactly. Something used in the same "
+    "place, for a similar purpose or with a similar sound is a different thing. Then reply "
+    "none. Reply none too when you are not sure."
 )
 # Invented names, so that no example answers a question about a Starr policy.
 ITEM_EXAMPLES = [
     ("Names: parking fees; laundry; dental fillings\nBill line: Washing of clothes", "laundry"),
-    ("Names: parking fees; laundry; dental fillings\nBill line: Yoga class", "none"),
+    ("Names: parking fees; laundry; dental fillings\nBill line: Scooter stand", "parking fees"),
+    ("Names: parking fees; laundry; dental fillings\nBill line: Taxi fare", "none"),
+    ("Names: parking fees; laundry; dental fillings\nBill line: Wardrobe hire", "none"),
+    ("Names: parking fees; laundry; dental fillings\nBill line: Mouth guard", "none"),
 ]
 # The names clause 4.2 prints, and what the rules do with each.
 SHARED_NAMES = {
