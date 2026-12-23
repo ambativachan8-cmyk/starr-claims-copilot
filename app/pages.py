@@ -101,6 +101,33 @@ def shrink(photo):
     return np.array(page.resize((int(page.width * scale), int(page.height * scale))))
 
 
+def flip_dark_panels(gray):
+    """Some hospitals print the patient's details white on a dark side panel. Make it dark on
+    light like the rest. A shadow or a table top is left alone: it holds no light letters."""
+    small = cv2.resize(gray, None, fx=1 / 8, fy=1 / 8, interpolation=cv2.INTER_AREA)
+    # The median removes the letters and keeps the surface they are printed on.
+    surface = cv2.medianBlur(small, 9)
+    _, dark = cv2.threshold(surface, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    size = (gray.shape[1], gray.shape[0])
+    surface = cv2.resize(cv2.medianBlur(small, 21), size).astype(np.int16)
+    flipped = gray.copy()
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(dark)
+    for index in range(1, count):
+        if stats[index, cv2.CC_STAT_HEIGHT] < small.shape[0] / 4:
+            continue  # Table headings are handled by flip_dark_bands.
+        shape = np.where(labels == index, 255, 0).astype(np.uint8)
+        panel = cv2.resize(shape, size) > 127
+        inner = cv2.erode(panel.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0
+        ink = gray[inner].astype(np.int16) - surface[inner]
+        light, black = (ink > 45).sum(), (ink < -45).sum()
+        # A fifth of the page at least, or an ID card on a dark table would qualify.
+        large = inner.sum() > gray.size / 5
+        if large and light > 0.003 * inner.sum() and light > 2 * black:
+            flipped[panel] = 255 - gray[panel]
+    return flipped
+
+
 def even_light(gray):
     """Divide by the estimated blank paper so a shadow does not read as ink."""
     # Median first, otherwise speckle makes the paper look brighter than it is.
@@ -195,7 +222,7 @@ def real_words(rows):
 
 
 def read_page(gray, erase=True):
-    gray = even_light(gray)
+    gray = even_light(flip_dark_panels(gray))
     upright = best = ocr(gray, erase)
     if real_words(upright[0]) < 8:
         # A photo taken sideways or upside down. Keep whichever turn reads best.

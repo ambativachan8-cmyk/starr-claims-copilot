@@ -1,10 +1,12 @@
 """Bill layouts from the sixth unseen exam. Each test is one cause, in invented words."""
 
+import cv2
+import numpy as np
 import pytest
 
-from app import vision
+from app import extract, pages, vision
 from app.extract import combine, parse, settled
-from app.vocabulary import expense
+from app.vocabulary import expense, listed_treatments
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 PAGE_ONE = """Example Hospital
@@ -126,3 +128,118 @@ def test_only_pages_ocr_can_hardly_read_get_the_handwriting_guide(monkeypatch):
         row["confidence"] = 95
     vision.read_again(docs, [b"print", b"pen"])
     assert sorted(asked) == [(b"pen", True), (b"print", False)]
+
+
+LEDGER = """Example Hospital
+IN-PATIENT LEDGER BILL Bill No: L7
+Patient: Example Person
+Date Service rendered Debit (Rs) Running bal.
+21-Oct-2026 Twin-sharing ward bed 5,000 5,000
+Nursing care 1,200 6,200
+Medicines issued 2,300 8,500
+Day total 21-Oct-2026 8,500
+22-Oct-2026 Twin-sharing ward bed 5,000 13,500
+Nursing care 1,200 14,700
+Day total 22-Oct-2026 6,200
+GRAND TOTAL 14,700.00"""
+
+
+def test_a_ledger_charges_the_debit_and_never_the_running_balance():
+    doc = read(LEDGER)
+    assert [line["amount"] for line in doc["lines"]] == [5000, 1200, 2300, 5000, 1200]
+    assert settled(doc) and doc["lines"][0]["rate"] == 5000
+    # The balances prove the rows, so a total that differs from them is the forged number.
+    forged = read(LEDGER.replace("14,700.00", "41,700.00"))
+    found = combine(documents(LEDGER.replace("14,700.00", "41,700.00"), SUMMARY), MEMBER, {})
+    assert len(forged["lines"]) == 5 and found["flags"] == ["total_mismatch"]
+    # Without one charge the balances no longer follow, and nothing is proven.
+    assert not settled(read(LEDGER.replace("Medicines issued 2,300 8,500\n", "")))
+
+
+SMALL_RATES = """Example Hospital
+Statement of charges
+Invoice KTC-26-0044, issued 29 Nov 2026
+Patient: Example Person
+Private room
+4 x 5,000 20,000
+Nursing care 4,800
+4 x 1,200
+Medicines
+1 x 16,240 le,2ao
+Total 41,040"""
+
+
+def test_rates_in_small_type_below_each_expense():
+    doc = read(SMALL_RATES)
+    assert [(line["label"], line["amount"]) for line in doc["lines"]] == [
+        ("Private room", 20000),
+        ("Nursing care", 4800),
+        ("Medicines", 16240),
+    ]
+    assert doc["room"]["rate"] == 5000 and doc["room"]["days"] == 4 and settled(doc)
+    # A name that lost its amount is our own bad reading, so it accuses nobody.
+    lost = SMALL_RATES.replace("1 x 16,240 le,2ao\n", "")
+    found = combine(documents(lost, SUMMARY), MEMBER, {})
+    assert found["flags"] == [] and found["issues"]
+
+
+def test_the_reading_that_adds_up_beats_the_one_with_more_rows(monkeypatch):
+    good = "TAX INVOICE\nInvoice No: G1\nDescription Amount\nNursing 800.00\n"
+    good += "Medicines 2,310.00\nBiometry 1,900.00\nInvoice total 5,010.00"
+    bad = good.replace("2,310.00", "310.00").replace("Invoice total", "GST 110.00\nInvoice total")
+    readings = iter([bad, good] + [bad] * 6)
+
+    def page(image, erase=True):
+        lines = enumerate(next(readings).splitlines())
+        return [dict(text=t, y=i * 30, h=20, cells=[]) for i, t in lines], b""
+
+    monkeypatch.setattr(pages, "read_page", page)
+    doc, _ = extract.read_document(np.full((40, 40), 255, np.uint8), 0)
+    assert [line["amount"] for line in doc["lines"]] == [800, 2310, 1900]
+
+
+def test_a_doctors_short_form_is_a_diagnosis_only_on_a_discharge_page():
+    note = "Example Hospital\n{}\nDx Dengue fever\nRx done: IV fluids"
+    found = read(note.format("Discharge note"))["observations"]
+    assert found["diagnosis"]["value"] == "Dengue fever"
+    assert found["procedure"]["value"] == "IV fluids"
+    scan = "Example Laboratory\nImpression: Normal study"
+    assert "diagnosis" not in read(scan)["observations"]
+
+
+@pytest.mark.parametrize(
+    "label, kind",
+    [
+        ("Pre-operative blood tests", "covered"),
+        ("Post operative X-ray", "covered"),
+        ("Operative charges", "linked"),
+        ("Pre-operative visit", "linked"),
+        ("Shaver blade, irrigation set", "covered"),
+    ],
+)
+def test_a_test_before_the_operation_is_still_a_test(label, kind):
+    assert expense(label) == kind
+
+
+@pytest.mark.parametrize("name", ["Lichtenstein hernioplasty", "TAPP repair", "Groin hernia"])
+def test_groin_hernia_operations_are_on_the_waiting_list(name):
+    terms = dict(listed=["inguinal hernia"])
+    assert listed_treatments(name, terms)
+    assert not listed_treatments("Umbilical hernia repair, step by step", terms)
+
+
+def printed(paper, ink):
+    page = np.full((1600, 1200), 250, np.uint8)
+    page[:, 900:] = paper
+    for row in range(8):
+        place = (930, 200 + row * 90)
+        cv2.putText(page, "Asha Example", place, cv2.FONT_HERSHEY_SIMPLEX, 1.1, ink, 3)
+    return page
+
+
+def test_white_print_on_a_dark_side_panel_becomes_dark_on_light():
+    flipped = pages.flip_dark_panels(printed(paper=50, ink=255))
+    assert np.median(flipped[:, 940:]) == 205 and flipped[:, 940:1180].min() == 0
+    # Dark letters in a shadow stay dark letters.
+    shadow = printed(paper=90, ink=10)
+    assert np.array_equal(pages.flip_dark_panels(shadow), shadow)

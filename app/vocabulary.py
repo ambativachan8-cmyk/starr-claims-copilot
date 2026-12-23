@@ -9,10 +9,10 @@ LABELS = {
     "age": r"aged?(?:\s*(?:/|&|and)\s*(?:sex|gender))?",
     "admission_date": r"(?:date|dt\.?) of (?:admission|admn?\b\.?)|admission date|date admitted|admission|admitted(?: on)?|d\.?o\.?a\b\.?",
     "discharge_date": r"(?:date|dt\.?) of (?:discharge|disch?\b\.?)|discharge date|date discharged|discharged(?: on)?|discharge|d\.?o\.?d\b\.?",
-    "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?",
-    "procedure": r"(?:procedure|surgery|operation)(?: done| performed)?(?:\s*/\s*(?:procedure|(?:line of )?treatment))?|treatment given",
+    "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?|d/?x|imp(?:ression)?",
+    "procedure": r"rx (?:done|given)|(?:procedure|surgery|operation)(?: done| performed)?(?:\s*/\s*(?:procedure|(?:line of )?treatment))?|treatment given",
     "history": r"history",
-    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|#)",
+    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|#)|(?:bill|invoice)(?=\s+[a-z]{2,}[-/][\w/-]*\d)",
     "dob": r"date of birth|d\.?o\.?b\b\.?",
     "policy": r"policy(?:\s*(?:number|no\b\.?))?",
     "plan": r"plan",
@@ -21,7 +21,10 @@ LABELS = {
 # Labels we do not extract, but which end the previous value in a two-column header.
 OTHER_LABELS = r"(?:sample|bill|invoice|report|collect\w*)\s*(?:date|dt)|(?:reg|mr|ins)\w*\.?\s*(?:no|co)\b\.?|collected|date|sex|gender|room(?: (?:type|category|tariff))?|ward|uhid[^:]*|ipd? (?:no\.?|number)|hospital (?:no\.?|number)|icd(?:\W?1[01])?(?: code)?|department|consultant|doctor|mobile|address"
 # These phrases are unmistakable, so an ID card may print them without a colon.
-NO_COLON_NEEDED = r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member) name|date of (?:admission|discharge|birth)|(?:policy|bill|invoice) (?:number|no\b\.?)|sum insured|(?:final |provisional )?diagnosis(?: (?:at|on) discharge)?|(?:procedure|surgery|operation)\s*/\s*(?:line of )?treatment"
+NO_COLON_NEEDED = r"name of (?:the )?(?:patient|insured|member)|(?:patient|insured|member) name|date of (?:admission|discharge|birth)|(?:policy|bill|invoice) (?:number|no\b\.?)|sum insured|dx(?!\.)|(?:final |provisional )?diagnosis(?: (?:at|on) discharge)?|(?:procedure|surgery|operation)\s*/\s*(?:line of )?treatment"
+
+# A doctor's short form for the diagnosis. In a scan report it means something else.
+SHORT_DIAGNOSIS = r"d/?x|imp(?:ression)?"
 
 # First match wins. A bill mentions discharge dates and a summary mentions prescriptions.
 PAGE_KINDS = [
@@ -31,7 +34,7 @@ PAGE_KINDS = [
     ),
     (
         "discharge",
-        r"discharge (?:summary|card|certificate|record)|summary (?:at|of|on) discharge|diagnosis\s*:",
+        r"discharge (?:summary|card|certificate|record|note|sheet|slip|letter)|summary (?:at|of|on) (?:discharge|(?:the )?(?:hospital )?stay)|diagnosis\s*:",
     ),
     ("id", r"sum insured|member id|starr health insurance"),
     ("other", r"laboratory|\blab\b|diagnostics lab|reference range|haemoglobin"),
@@ -69,15 +72,17 @@ EXPENSES = [
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     (
         "linked",
-        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|intensivist|ana?esthe|\bo\.?t\b|operat|theatre",
+        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
+        # "Pre-operative blood tests" says when, not what.
+        r"|(?<!pre)(?<!pre.)(?<!post)(?<!post.)(?<!peri)(?<!peri.)(?<!intra)(?<!intra.)operat",
     ),
     (
         "covered",
         r"pharma|medicin|drug|implant|\blens\b|stent|\bmesh\b|prosthe|consum|disposabl|diagnos|patholog|sonograph|endoscop|angiogra|investig|\blab|radiolog|x-?ray|\bscan|\bmri\b|ultraso|blood|syringe|cannula|infusion|\biv\b|dressing|oxygen|\b(?:inj|tab|cap|syp|syrup)\b|\btests?\b|electrolyte|\b(?:ct|ecg)\b|\becho|\bculture|microbiolog|ha?ematolog|biochem|serolog|\b(?:usg|hrct|cect|ncct|abg|eeg|tmt)\b|doppler|mammogra|biops|inject|catheter|sutur|nebuli[sz]|\bplates?\b|\bscrews?\b|\burine\b"
         # Implants and surgical goods by their own names.
-        r"|femoral|tibial|polyethylene|bone cement|\bnails?\b|\bwires?\b|\bclips?\b|\bstaple|\bgraft\b|\bvalve\b|pacemaker|\biol\b|intra-?ocular|viscoelastic|\bphaco|\bdrapes?\b|ha?emosta|\bsponge|\bgauze|bandage|\bplaster\b|\bsplint|\bguide ?wire"
+        r"|femoral|tibial|polyethylene|bone cement|\bnails?\b|\bwires?\b|\bclips?\b|\bstaple|\bgraft\b|\bvalve\b|pacemaker|\biol\b|intra-?ocular|viscoelastic|\bphaco|\bdrapes?\b|\bblade|irrigation|ha?emosta|\bsponge|\bgauze|bandage|\bplaster\b|\bsplint|\bguide ?wire"
         # Medicines and blood by group, tests by short name.
-        r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm)\b|biometry|troponin|coagulation|cross-?match|work-?up",
+        r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm)\b|\bcxr\b|biometry|troponin|coagulation|cross-?match|work-?up",
     ),
     ("room", rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}"),
 ]
@@ -107,7 +112,9 @@ SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|p
 # The treatments of clause 3.2, with the names and short forms hospitals use for them.
 LISTED = {
     "cataract": CATARACT,
-    "inguinal hernia": r"inguinal hernia|inguinal hernio",
+    # Lichtenstein, TAPP and TEP are operations for a groin hernia and for no other.
+    "inguinal hernia": r"inguinal herni|\bgroin herni|lichtenstein|\btapp\b"
+    r"|\btep (?:mesh|repair|herni)|\bherni\w+ (?:\w+ ){0,3}groin\b",
     "knee replacement": r"knee (?:joint )?(?:replacement|arthroplasty)|\btkr\b|\btka\b",
     "hysterectomy": r"hysterectomy|\bndvh\b|\btah\b|\btlh\b|\blavh\b"
     r"|removal of (?:the )?(?:uterus|womb)"
