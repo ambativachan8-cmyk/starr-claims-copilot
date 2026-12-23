@@ -22,13 +22,15 @@ from app.extract import (
     MONEY_ROW,
     UNREADABLE,
     amounts,
+    charged_rows,
     confidence,
     number,
     parse_date,
     read_value,
     recognised,
 )
-from app.vocabulary import ICU, TOTAL, expense
+from app.pages import real_words
+from app.vocabulary import ICU, SUBTOTAL, TOTAL, expense
 
 MOST_PAGES = 8
 GST = (0, 5, 12, 18, 28)  # percent
@@ -58,16 +60,21 @@ Amount is the last column, after any discount on that row. Leave out headings, s
 carried-forward rows, totals, advances and discounts.
 total: the printed grand total of the charges, before any advance is taken off
 Reply with the JSON object only."""
+# Copying first stops the model from filling a form with facts the page does not have.
+BY_HAND = """This page is probably handwritten or in Hindi. First fill the key copy: every
+written line in its own script, one string per line, digit by digit. Then fill the other
+keys from that copy. Devanagari digits: ०=0 १=1 २=2 ३=3 ४=4 ५=5 ६=6 ७=7 ८=8 ९=9."""
 
 
-def look(jpeg):
+def look(jpeg, by_hand=False):
     """The model's transcript of one page."""
     image = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
     page = [
         dict(type="image_url", image_url=dict(url=image)),
         dict(type="text", text="Copy this page."),
     ]
-    answer = ask(GUIDE, [], page, dict(type="object"), max_tokens=2500, timeout=60)
+    guide = f"{GUIDE}\n{BY_HAND}" if by_hand else GUIDE
+    answer = ask(guide, [], page, dict(type="object"), max_tokens=2500, timeout=60)
     if not isinstance(answer, dict):
         raise ValueError("Transcript is not an object")
     return answer
@@ -213,7 +220,7 @@ def merge_bill(doc, answer):
         )
         if not label or amount is None:
             return
-        if not amount:
+        if not amount or re.search(SUBTOTAL, label, re.I):
             continue
         index = row_with(doc, has_amount, amount, label)
         seen = index is not None or elsewhere(doc, has_amount, amount)
@@ -225,6 +232,11 @@ def merge_bill(doc, answer):
     if carried:
         # Page one of two ends in "Carried forward", which the model is told to leave out.
         total = money(doc["total"]["amount"])
+
+    if total is not None:
+        due = total - money(doc.get("brought", 0))
+        lines = lines[: charged_rows([line[:2] for line in lines], due)]
+        unseen = sum(not seen for *_, seen, _ in lines)
 
     def names_total(text, amount):
         return bool(re.search(TOTAL, text, re.I)) and has_amount(text, amount)
@@ -312,7 +324,8 @@ def read_again(docs, images):
 
     def attempt(doc):
         try:
-            return look(images[doc["page"]])
+            # OCR knows only English print, so a page it can hardly read is something else.
+            return look(images[doc["page"]], by_hand=real_words(doc["rows"]) < 8)
         except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
             return None
 

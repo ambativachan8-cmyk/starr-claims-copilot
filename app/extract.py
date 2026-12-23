@@ -89,6 +89,10 @@ GROSS_LESS_DISCOUNT = re.compile(
     rf"\s(\d{{1,3}})\s+({AMOUNT})\s\W*({AMOUNT})\s\W*({AMOUNT})\W*$"
 )
 QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})\s+({AMOUNT})$")
+# Some pharmacies print the amount first: "944.00 Inj. Ceftriaxone 1g 8 118.00".
+AMOUNT_FIRST = re.compile(
+    rf"^\W*({AMOUNT})(?:(?<=\.\d\d)|\s?/\s?-)[\s|]+([a-z].*)$", re.I
+)
 RATE = r"(?:rs\.?|inr|₹)?\s*(?P<rate>[\d,]+(?:\.\d\d)?)(?:/-)?"
 ROOM_RATES = [
     rf"(?:@|:|rs\.?|inr|₹)\s*{RATE}\s*(?:/|per)\s*day\s*(?:[x×]|for)\s*(?P<days>\d+)",
@@ -254,26 +258,27 @@ def parse(rows, page):
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
         numbers = part.groups() if part else (1, 1)
         doc["part"], doc["pages"] = (int(re.sub(r"\D", "1", str(n))) for n in numbers)
-        drop_summary(doc)
+        if "total" in doc:
+            rows_read = [(line["label"], line["amount"]) for line in doc["lines"]]
+            total = Decimal(str(doc["total"]["amount"]))
+            doc["lines"] = doc["lines"][: charged_rows(rows_read, total)]
         prove_table(doc)
         if skipped_row(doc) and ("total" not in doc or mismatch(doc)):
             doc["issues"].append(UNREADABLE)
     return doc
 
 
-def drop_summary(doc):
-    """A tax invoice prints "Taxable value" and "GST" under rows that already include them.
-    When the rows above add up to the total, what follows repeats money."""
-    if "total" not in doc:
-        return
-    total, running = Decimal(str(doc["total"]["amount"])), Decimal(0)
-    for count, line in enumerate(doc["lines"], 1):
-        running += Decimal(str(line["amount"]))
-        rest = doc["lines"][count:]
-        if count > 2 and rest and running == total:
-            if all(expense(extra["label"]) == "unknown" for extra in rest):
-                doc["lines"] = doc["lines"][:count]
-            return
+def charged_rows(rows, total):
+    """How many (name, amount) rows are charges. A tax invoice prints "Taxable value" and
+    "GST" under rows that already include them. When the rows above add up to the total,
+    what follows repeats money."""
+    running = Decimal(0)
+    for count, (_, amount) in enumerate(rows, 1):
+        running += Decimal(str(amount))
+        if count > 2 and running == total:
+            repeats = all(expense(name) == "unknown" for name, _ in rows[count:])
+            return count if repeats else len(rows)
+    return len(rows)
 
 
 def prove_table(doc):
@@ -354,8 +359,22 @@ def skipped_row(doc):
     return len(gaps) >= 3 and max(gaps) > 1.9 * statistics.median(gaps) > 0
 
 
+def amount_last(text):
+    """Move a leading amount to the end, where every other bill has it. A second amount on
+    the row must be its rate, so it has to divide the first one."""
+    first = AMOUNT_FIRST.match(text)
+    if not first:
+        return text
+    rest = re.sub(r"\s*\([^)]*\)\s*$", "", first[2])
+    other = MONEY_ROW.match(rest)
+    if other and (not number(other[2]) or number(first[1]) % number(other[2])):
+        return text
+    return f"{rest} {first[1]}"
+
+
 def read_bill_row(doc, text, source, in_table):
     """Add a line, room or total to the bill. Return whether we are inside the table."""
+    text = amount_last(text) if in_table else text
     rate = days = 0
     if re.search(rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}", text, re.I):
         room = doc.setdefault("room", dict(icu=False, **source))
@@ -367,7 +386,8 @@ def read_bill_row(doc, text, source, in_table):
                 break
     if re.search(
         r"(?:particulars|description|service|item|charge).*(?:amount|rate|value)"
-        r"|^\W*(?:s\.?\s?)?no\.?\s+(?:particulars|description)\b",
+        r"|^\W*(?:s\.?\s?)?no\.?\s+(?:particulars|description)\b"
+        r"|^\W*amount\s+(?:particulars|description|service|item)",
         text,
         re.I,
     ):
@@ -479,8 +499,8 @@ def settled(doc):
     if doc["kind"] != "bill":
         # A diagnosis has no checksum, so ask OCR how sure it was.
         return confidence(doc, "diagnosis") >= 88 and not doc["issues"]
-    # The checksum of a multi-page bill can only be tested after its pages are joined.
-    joined_later = doc.get("pages", 1) > 1 and "brought" not in doc
+    # A page that prints no subtotal can only be tested after its bill is joined.
+    joined_later = doc.get("pages", 1) > 1 and not {"brought", "total"} & doc.keys()
     balanced = doc.get("total") and not mismatch(doc)
     return bool(doc["lines"] and not doc["issues"] and (balanced or joined_later))
 
@@ -661,6 +681,9 @@ def join_bills(docs):
                 # Same number and total. The copy that adds up is the one we read well.
                 bill.update({key: doc[key] for key in ("lines", "issues")})
             doc["copy_of"] = bill["first"]
+        if doc.get("total", {}).get("carried") and mismatch(doc):
+            # The hospital's own "Carried forward" says that we lost a row.
+            bills[serial]["issues"].append(UNREADABLE)
     for bill in bills.values():
         if bill["total"] and bill["lines"] and not mismatch(bill):
             # Page one of two has no total to check. Once joined, the sum proves every row.

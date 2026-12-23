@@ -42,8 +42,7 @@ TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|pay
 # Money already paid or given up. It is not an expense, and an officer must see it.
 REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
 DEDUCTION = rf"advance|\bless\b|deposit|{REDUCTION}"
-# A tax summary repeats money already in the rows. Arithmetic decides, see drop_summary.
-SUBTOTAL = r"carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
+SUBTOTAL = r"taxable|carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
 
@@ -78,7 +77,7 @@ EXPENSES = [
         # Implants and surgical goods by their own names.
         r"|femoral|tibial|polyethylene|bone cement|\bnails?\b|\bwires?\b|\bclips?\b|\bstaple|\bgraft\b|\bvalve\b|pacemaker|\biol\b|intra-?ocular|viscoelastic|\bphaco|\bdrapes?\b|ha?emosta|\bsponge|\bgauze|bandage|\bplaster\b|\bsplint|\bguide ?wire"
         # Medicines and blood by group, tests by short name.
-        r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm|oct)\b|biometry|troponin|coagulation|cross-?match|work-?up",
+        r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm)\b|biometry|troponin|coagulation|cross-?match|work-?up",
     ),
     ("room", rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}"),
 ]

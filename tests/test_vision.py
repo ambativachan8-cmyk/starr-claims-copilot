@@ -155,14 +155,14 @@ def test_a_clear_ocr_value_beats_an_unsupported_model_value():
 def test_a_malformed_transcript_changes_nothing(monkeypatch, answer):
     docs = documents(BILL, SUMMARY)
     untouched = combine(deepcopy(docs), MEMBER, {})
-    monkeypatch.setattr(vision, "look", lambda jpeg: answer)
+    monkeypatch.setattr(vision, "look", lambda jpeg, by_hand: answer)
     vision.read_again(docs, [b"", b""])
     after = combine(docs, MEMBER, {})
     assert after["fields"] == untouched["fields"] and after["flags"] == []
 
 
 def test_a_dead_reader_leaves_the_first_reading(monkeypatch):
-    def dead(jpeg):
+    def dead(jpeg, by_hand):
         raise httpx.ConnectError("down")
 
     monkeypatch.setattr(vision, "look", dead)
@@ -202,7 +202,7 @@ def test_pipeline_reads_again_only_when_there_is_doubt(monkeypatch):
     clean = documents(BILL, SUMMARY)
     looked = []
 
-    def look(jpeg):
+    def look(jpeg, by_hand):
         looked.append(jpeg)
         return TRANSCRIPT if jpeg == b"0" else {}
 

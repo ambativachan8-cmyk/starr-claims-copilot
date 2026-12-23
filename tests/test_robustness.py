@@ -118,7 +118,7 @@ def test_one_corrupt_file_keeps_the_claim_alive():
 
 
 def test_officer_is_told_when_the_second_reading_fails(monkeypatch):
-    def silent(jpeg):
+    def silent(jpeg, by_hand):
         raise httpx.ReadTimeout("No answer")
 
     monkeypatch.setattr(vision, "look", silent)
