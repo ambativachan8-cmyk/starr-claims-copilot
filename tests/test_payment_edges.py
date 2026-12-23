@@ -4,8 +4,8 @@ the payment rules on purpose and seeing that no test noticed."""
 import pytest
 
 from app.combine import combine
-from app.policy import limits_in_use, terms, wording
 from app.cover import second_opinion, unchecked_wait
+from app.policy import limits_in_use, terms, wording
 from app.rules import adjudicate
 from scripts.sample_policy import policy
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
