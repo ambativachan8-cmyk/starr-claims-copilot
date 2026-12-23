@@ -114,6 +114,28 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Stop the installer when the sandbox refuses its login. Without it every claim goes to an officer.
 - Move the pilot into a [rollout plan](docs/ROLLOUT.md) with five days, owners and risks.
 
+**Built after that release. Not yet published or run on the server.**
+
+- Read every limit, percentage, age and wait from the policy PDF, and stop on wording the rules do not know. A co-pay that starts at 70 had been charged to a 67-year-old.
+- Run a claim again when the policy PDF changes. The old answer used to be replayed.
+- Never raise a fraud flag from a date, age or birth date that only the model saw.
+- Compare a page with its own "Carried forward", and read it again when a row is missing.
+- Do not charge "Taxable value" and "GST" lines twice. Read slips that print the amount first.
+- Pay two invoices that happen to share a total. Two photos of one bill are still paid once.
+- Keep a Hindi page upright, and make the model copy such pages line by line first.
+- Know implants, drug groups and short test names. Eight right amounts had gone to an officer without need.
+- Answer about the expense the officer names. "Attendant charge" had returned nursing charges.
+
+**A strict security and reliability review** reproduced 16 faults. Thirteen are fixed.
+
+- Read phone photos with an embedded second picture, photos above 25 megapixels and multi-page TIFF files. They had been refused.
+- Draw PDFs in a separate process with a time limit. A 737-byte file had frozen the whole desk.
+- Send one final decision per claim to the core, even when it was uploaded twice, and hold the write limit against simultaneous clicks.
+- End a claim that makes no progress for ten minutes, a download after 30 seconds, and reclaim a claim whose outcome could not be saved.
+- Treat a maintenance page from the core, or a reply without a reference, as a fault.
+- Hide officers' uploads from the public API, limit request sizes and keep signed links out of the log.
+- Still open: the wrong claim can be named the duplicate after a long core outage, an anonymous claim can use up an invoice number, and password guesses are not limited.
+
 ## M7 · Pending
 
 The Scale portal announces a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

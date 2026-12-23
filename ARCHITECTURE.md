@@ -55,7 +55,7 @@ A fingerprint covers the code version, channel, claim, policy, network and order
 2. **The last number in a bill row is the amount.** Serial, quantity and rate columns do not matter.
 3. **The printed total is a checksum.** A bill that adds up was read correctly. One that does not is read again at other sizes. A forged total never adds up, so it survives as evidence. The same sum finds the table in a strange layout. When a column of numbers adds up to the total printed below it, those rows are the bill.
 4. **Readings vote only when none is complete.** Each bill line takes the amount most readings agree on. The printed total still has to confirm the result.
-5. **Failing to read is never an accusation.** A garbled name or age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
+5. **Failing to read is never an accusation.** A page that misses its own "Carried forward" lost a row. Tax summary lines under rows that already reach the total are not charged again. A garbled name or age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
 
 ## The second reading
 
@@ -69,7 +69,9 @@ A claim with open questions or a fraud flag gets its pages read again by a visio
 | A total that OCR did not see, or a different story from a bill OCR read completely | Keeps the first reading |
 | Another name for a row OCR read, or an amount OCR read differently by ₹10 or more | Keeps the first reading if OCR read the whole bill. Otherwise an officer confirms it |
 | A room rate that is not printed on the page | Ignores it |
-| A value only the model saw, such as handwriting | Shows it, and an officer confirms it |
+| A value only the model saw, such as handwriting | Shows it, and an officer confirms it. It never raises a fraud flag |
+
+OCR knows only English print. A page where it finds almost no words gets a longer guide that makes the model copy every line, in its own script, before it fills in any field.
 
 A forged total therefore cannot be tidied away by a helpful model. If the model is down, the first reading stands. The feature is off until a hosted model in an Indian region is configured. [Scores with and without it](EVIDENCE.md#with-and-without-the-hosted-model).
 

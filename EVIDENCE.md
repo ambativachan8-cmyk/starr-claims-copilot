@@ -16,8 +16,9 @@
 | **5a, another new agent, sealed until the code was frozen** | `a4e9b1b` | **24/30** | **29/30** | **0** | **0** | **6** | **2** | **0** |
 | of which organizer-style claims | | 18/18 | | 0 | 0 | 0 | 0 | 0 |
 | of which new hospital designs | | 6/12 | | 0 | 0 | 6 | 2 | 0 |
+| **6, another new agent, new designs only, scored on the server** | `6c0b2a4` | **20/40** | **28/40** | **0** | **0** | **20** | **7** | **1** |
 
-This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen builds decided 53 of 54 correctly. On unfamiliar designs half still go to an officer. Exam 5b, the other 30 claims, stays unopened until the build is final. Its files had SHA-256 `92cd8573…c08fe0` when sealed on 22 Dec. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
+This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen builds decided 53 of 54 correctly. On unfamiliar designs half still go to an officer. Exam 6 confirms that on harder pages: phone photos, tax invoices, carried-forward pages, pharmacy slips and Hindi. It ran through the evaluation API in a throwaway copy of the live container with the hosted model, at a median of 14.3 s and a maximum of 42.5 s a claim. No claim cost more than ₹1.74. Exam 5b, the other 30 claims, stays unopened until the build is final. Its files had SHA-256 `92cd8573…c08fe0` when sealed on 22 Dec. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
 
 ### The same claims after fixes
 
@@ -38,6 +39,15 @@ These are regression results. The claims guided the fixes, so they say nothing a
 - Rereading after the first fixes exposed a worse fault. "Hospital & Trauma Centre" in a letterhead counted as an accident, so a fever inside the 30-day wait was approved. Three earlier exams had missed it.
 - Eight patients were wrongly flagged. The causes were a gross-amount row counted as an expense, "Kr." for Kumar, and ages read as 173 or 1.
 - Unreadable text still goes to an officer, and that is the intended result.
+
+**What exam 6 taught us**
+
+- A page in pure Hindi was turned upside down because one stray word read better that way, and the model then invented facts from it.
+- Facts that only the model saw raised fraud flags. They can now raise a question, never an accusation.
+- A row lost before "Carried forward" looked like a forged total, and so did the summary lines of a tax invoice.
+- Eight right amounts went to an officer only because our word list did not know an item, such as "CBC, LFT, RFT" or a femoral component.
+
+The fixes were checked on the laptop. None of the 218 practice answers changed, and none of the 20 labelled claims is wrong. Exam 6 itself has not been run again with the hosted model.
 
 **What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
 
@@ -104,6 +114,18 @@ Qwen2.5-0.5B, running locally. Reproduce with `python -m scripts.check_reader --
 The three wrong answers were confident and quoted real words. "Two years" was read as 2 months. That is why the model does not set limits, amounts or decisions.
 
 The scores above are for the small local model. A hosted model, Qwen3-VL-235B on Amazon Bedrock in Mumbai, reads all 19 limits and 14 of the 15 reworded clauses. Code dropped the fifteenth, a clause with two different answers. On ten harder clauses with exceptions it got 8. The two misses read "no wait for ported policies, 30 days for others" as a plain 30 days and a planned-or-emergency co-pay as a plain 10%. Limits are shown to the officer and never set an amount.
+
+## A policy whose wording changes
+
+An independent agent rewrote clauses in 67 ways, such as "20% co-pay for persons aged seventy or above", other percentages, new exceptions and reworded waits. An earlier build charged a 67-year-old that co-pay and proposed ₹8,000 of ₹10,000.
+
+| Build | Right | Wrong and automatic | Officer, as expected | Officer without need |
+|---|---:|---:|---:|---:|
+| `66998c3`, before the change | 11 | 25 | 6 | 25 |
+| `6c0b2a4`, first attempt | 36 | 0 | 25 | 6 |
+| After fixes | 38 | 0 | 25 | 4 |
+
+Every limit is now read from the policy PDF at the time of the claim. A clause that matches no known sentence form stops the claim instead of being guessed.
 
 ## Which clause a treatment falls under
 
@@ -222,11 +244,11 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M2 · 18 | All 60 claims processed. PDF and image upload, five page kinds, joined two-page bills, progress and retries. [Tests](tests/test_robustness.py). | Unfamiliar layouts need an officer more often. No sustained load test. |
 | M3 · 20 | 20/20 exact amounts. Every line carries a reason and a clause quoted from the policy PDF. | The approval line needs confirmation. |
 | M4 · 10 | All four flags correct on the organizer labels. A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
-| M5 · 12 | Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
+| M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core: upload, linked evidence, a refused over-payment, acceptance, sending and reconciliation. It found one wrong chat answer, now fixed. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
 | M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 203 tests. | No tamper-proof log store. |
-| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Real handwriting is not measured. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 248 tests. | No tamper-proof log store. |
+| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, its saved answers give the right amount on three of four when replayed on the laptop, all for an officer to confirm. The fourth, in Devanagari digits, is misread and stops. Real handwriting is not measured. |
 
 ## How to repeat this
 

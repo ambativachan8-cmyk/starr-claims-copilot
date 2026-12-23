@@ -111,8 +111,8 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | Area | Implemented | Remaining |
 |---|---|---|
 | M1 | Discovery questions, five-officer pilot, deployment and rollback design | Confirm assumptions with client |
-| M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Real handwriting, sustained load |
-| M3 | Three plans, a reason and clause on every line, every policy limit read by the model with checked quotes, treatments checked against the waiting-period and exclusion clauses | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
+| M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Devanagari digits, real handwriting, sustained load |
+| M3 | Three plans, a reason and clause on every line, every limit read from the policy PDF and checked by the model with quotes, treatments checked against the waiting-period and exclusion clauses | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
 | M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
@@ -132,5 +132,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 22 Dec | Claude Code ran Qwen3-VL on Bedrock Mumbai, then added the treatment check. Separate Claude agents wrote the keyless AWS link and attacked the treatment check. | Scored the same claims with and without the model. The attack proved six faults, each fixed with a test. The keyless link met a real server later that day. |
 | 22 Dec | Claude Code helped move the desk to a Google Cloud server in Mumbai. | On the server, AWS accepted the real Google token, Bedrock answered with the allowed model and refused another, and a discarded token was replaced at once. Hourly renewal and recovery after a reboot are not proven there yet. |
 | 23 Dec | Claude Code tested the live server, which approved one invented claim for twice its bill. It fixed that and the smaller gaps in the change log. Separate Claude agents attacked the spending limit, audited the entry against the scoring table and wrote the outage, officer desk and rollout changes. | Every fix has a test. The practice claims were run again before and after. |
+| 23 Dec | Claude Code made the rules read every limit from the policy PDF, and fixed the bill and Hindi faults of a sixth exam. Separate Claude agents wrote that exam and 67 policy rewordings without seeing the code, and a third reproduced 16 reliability and security faults, 13 of them fixed. | First scores were recorded before any fix. The 278 practice claims were run again after each step. The last changes have not yet run on Linux or on the server. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.
