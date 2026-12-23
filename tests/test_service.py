@@ -289,3 +289,10 @@ def test_the_officer_sees_both_quotes_and_model_text_is_never_markup():
         page = client.get(f"/review/{key}").text
     assert "“hysterectomy”" in page and "&lt;script&gt;NDVH" in page
     assert "<script>NDVH" not in page
+
+
+def test_a_public_desk_allows_https_only(monkeypatch):
+    client = TestClient(app)
+    assert "strict-transport-security" not in client.get("/health").headers
+    monkeypatch.setattr(config, "PUBLIC_BASE_URL", "https://desk.example")
+    assert "strict-transport-security" in client.get("/health").headers

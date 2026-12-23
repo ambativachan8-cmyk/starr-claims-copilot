@@ -180,6 +180,16 @@ def upload(
     return RedirectResponse(f"/review/{key}", 303)
 
 
+NO_EVIDENCE = "I couldn't find evidence for that in this claim."
+# Words that ask about the money as a whole and name no expense.
+ABOUT_MONEY = chat.words(
+    "why amount money rupees deducted deduction reduced reduction cut less lower low small "
+    "smaller biggest largest main most more not only full fully paid pay paying payable "
+    "payout payment being been please explain reason got get difference between than billed "
+    "you your our actual total can could would should"
+)
+
+
 def answer(job, question):
     """Return a grounded observation or abstain. No cross-claim index."""
     text = question.lower()
@@ -204,6 +214,10 @@ def answer(job, question):
                 source=line,
                 text=f"{line['label']} · billed {rupees(line['amount'])}, payable {rupees(line['payable'])}. {line['reason']} · §{', '.join(line['codes'])}",
             )
+        # "Why was physiotherapy cut?" must not be answered with the room rent.
+        known = set().union(*(chat.words(fact) for fact, _ in chat.evidence(trace, job.result)))
+        if asked - ABOUT_MONEY - known:
+            return dict(text=NO_EVIDENCE)
         if cuts:
             largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
             return dict(
@@ -220,7 +234,7 @@ def answer(job, question):
     if found := chat.search(trace, job.result, chat.words(question)):
         text, where = found
         return dict(text=text, sources=[dict(where, text="Open")] if where else [])
-    return dict(text="I couldn't find evidence for that in this claim.")
+    return dict(text=NO_EVIDENCE)
 
 
 def open_query(job):

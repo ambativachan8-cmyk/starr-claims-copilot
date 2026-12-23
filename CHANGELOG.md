@@ -147,6 +147,8 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Repair one misread digit when the right figure is printed on the same row and makes the bill balance.
 - Count Lichtenstein's operation as an inguinal hernia, which has a 24-month wait. The doctor's note need not say "hernia".
 - Pay for blood tests before an operation in full. "Pre-operative" had tied them to the room limit.
+- Say that the claim has no evidence when an officer asks why an expense was cut that is not on the bill. The chat had answered with the largest deduction instead.
+- Tell browsers to use HTTPS only on a public desk.
 
 ## M7 · Pending
 

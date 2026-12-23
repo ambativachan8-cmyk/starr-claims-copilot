@@ -71,6 +71,11 @@ def test_chat_survives_a_dead_model(claim, monkeypatch):
         ("Is there any fraud?", "no flag"),
         ("Why was this approved?", "Proposal: "),
         ("Who won the cricket match?", "couldn't find"),
+        ("Why was physiotherapy not paid?", "couldn't find"),
+        ("Why is the ambulance deducted?", "couldn't find"),
+        ("Why was the payout reduced?", "Largest deduction"),
+        ("Why is the payable amount so low?", "Largest deduction"),
+        ("What is the biggest deduction?", "Largest deduction"),
         ("What is the patient's blood group?", "couldn't find"),
     ],
 )
