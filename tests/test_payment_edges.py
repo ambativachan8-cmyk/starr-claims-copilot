@@ -5,7 +5,8 @@ import pytest
 
 from app.combine import combine
 from app.policy import limits_in_use, terms, wording
-from app.rules import adjudicate, second_opinion, unchecked_wait
+from app.cover import second_opinion, unchecked_wait
+from app.rules import adjudicate
 from scripts.sample_policy import policy
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
 
