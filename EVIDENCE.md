@@ -4,11 +4,11 @@
 
 | In short | Result |
 |---|---|
-| Organizer labels, on the live desk | 20/20 decisions and amounts, 100/100 fields |
+| Organizer labels, on the server, newest code | 20/20 decisions and amounts, 100/100 fields |
 | Claims never seen before, organizer's style, two exams | 53/54 decisions |
 | Claims never seen before, unfamiliar hospital designs, three exams | 34/76 decisions. The rest went to an officer |
 | Wrong approvals on all 130 of those claims | 1, since fixed |
-| Live desk, 60 past claims | Median 7.2 s and ₹0.16 a claim |
+| Time and model cost, 60 organizer claims on the server | 8.1 s on average, 18 s at the 95th percentile, ₹0.17 a claim |
 
 These rows count the three exams sealed until the code was frozen: 4, 5a and 6. Two earlier exams scored lower and are listed below. The exam claims were written by separate Claude agents. They and their answers stay outside this repository, so exam scores cannot be repeated from it. The tests, the policy checks, the Compose install and the demo can.
 
@@ -65,14 +65,17 @@ These are regression results. The claims guided the fixes, so they say nothing a
 - A row lost before "Carried forward" looked like a forged total, and so did the summary lines of a tax invoice.
 - Eight right amounts went to an officer only because our word list did not know an item, such as "CBC, LFT, RFT" or a femoral component.
 
-**Exam 6 after the fixes, without any AI model.** We worked through all 20 misses on the laptop with page reading alone, so this shows what survives when the hosted model is down. The claims guided the fixes, so it says nothing about new ones.
+**Exam 6 after the fixes.** We worked through all 20 misses. The claims guided the fixes, so this says nothing about new ones. The run without a model shows what survives when the hosted model is down.
 
 | Exam 6 | Decisions | Payable exact | Wrong approvals | Wrong rejections | Needless queries | False fraud flags | Missed fraud |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | First attempt, hosted model, on the server | 20/40 | 28/40 | 0 | 0 | 20 | 7 | 1 |
 | After fixes, no model, on the laptop | 29/40 | 35/40 | 0 | 0 | 11 | 0 | 1 |
+| After fixes, hosted model, on the server, `3909e57` | 30/40 | 36/40 | 0 | 0 | 10 | 0 | 0 |
 
-The offline run has no earlier claims on file, so the duplicate X6A24 was matched to X6A04 in a separate step. The other duplicate, X6A30, was missed because the first copy's invoice number could not be read. It still goes to an officer. In 7 of the 11 needless queries the proposed amount is already right. None of the 278 practice claims changed its answer, and none of the 20 labelled ones is wrong.
+On the server a claim took a median of 9.7 s and at most 28.6 s, and cost at most ₹1.74. All ten remaining misses went to an officer. In six of them the proposed amount is already right. The reasons are text that only one reader saw, rows neither could read, a hospital discount, and three exclusions on which the word list and the model do not agree. We left them, because each is a fair question for a person.
+
+The laptop run without a model has no earlier claims on file, so the duplicate X6A24 was matched to X6A04 in a separate step. The other duplicate, X6A30, was missed because the first copy's invoice number could not be read. It still goes to an officer. In 7 of the 11 needless queries the proposed amount is already right. None of the 278 practice claims changed its answer, and none of the 20 labelled ones is wrong.
 
 **What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
 
@@ -80,7 +83,7 @@ The offline run has no earlier claims on file, so the duplicate X6A24 was matche
 
 Measured on 23 Dec IST on the 4-core server in Mumbai, with the hosted model and live sandbox lookups.
 
-**The 60 past claims, as an officer sees them.**
+**The 60 past claims, as an officer sees them.** Build `e0185d0` read them when the desk was first loaded. [The newest code](#time-and-cost) gives the same scores.
 
 | Against the 20 organizer labels | Result |
 |---|---:|
@@ -272,17 +275,21 @@ Limited to two processor threads, as on a small server, the service and its page
 
 ## Time and cost
 
-Measured early on 22 Dec, before the later parser changes and while the model still read every diagnosis. This is the local model, which now runs only for expenses no rule recognises, and none of the 60 organizer claims has one.
+The 60 organizer claims on the 4-core server, one at a time, with the hosted model and live sandbox lookups. Build `3909e57`, 23 Dec, in a throwaway copy. The same run got 20/20 decisions, 20/20 amounts and 100/100 fields on the labelled claims. Reproduce with `python -m scripts.evaluate --count 60`.
 
-| Step, 60 claims, saved policy lookups | Mean seconds | p95 seconds |
+| Step | Mean seconds | p95 seconds |
 |---|---:|---:|
-| Page reading and extraction | 2.31 | 6.98 |
-| Local clause reader | 0.46 | 0.52 |
-| Rules and checks | 0.004 | 0.006 |
-| End to end | 2.78 | 7.50 |
+| Page reading and extraction | 1.63 | 4.75 |
+| Policy lookup in the sandbox | 4.55 | 7.18 |
+| Second reading by the model, only when needed | 1.16 | 10.31 |
+| Treatment and policy check by the model | 2.12 | 3.62 |
+| Rules and checks | 0.01 | 0.01 |
+| End to end | 8.12 | 17.99 |
 
-- Live sandbox lookup has a median of 5.2 s and a maximum of 13.5 s. It runs beside page reading. Two claims sent over HTTP during a 60-claim backfill finished in 11.6 s and 9.3 s.
-- Metered fees are ₹0 per claim with the local model. With the hosted one they were ₹0.11 on practice claims and ₹0.16 on the server. The server costs [about $119 for 40 days](docs/HOSTING.md#1-the-server) before tax, by estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
+The lookup runs beside page reading, so the steps add up to more than the whole. The model cost ₹0.17 a claim. Harder pages cost more: ₹0.29 on average in the fifty practice claims, and up to ₹1.74 in exam 6.
+
+- On the laptop, live sandbox lookup had a median of 5.2 s and a maximum of 13.5 s. Two claims sent over HTTP during a 60-claim backfill finished in 11.6 s and 9.3 s.
+- Metered fees are ₹0 per claim with the local model. With the hosted one they were ₹0.11 on practice claims and ₹0.17 on the server. The server costs [about $119 for 40 days](docs/HOSTING.md#1-the-server) before tax, by estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
 - One laptop, one run at a time. This is not a capacity test.
 
 ## Rubric
@@ -295,9 +302,9 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M4 · 10 | The organizer's labels hold no flags, so we count them on [the practice claims](#fraud-flags). A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
 | M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
-| M7 · 12 | Waiting for the change. | The full request was not on the portal on 23 Dec at 15:31. |
+| M7 · 12 | Waiting for the change. | The full request was not on the portal on 23 Dec at 16:28. |
 | G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 391 tests. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
-| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, its saved answers give the right amount on three of four when replayed on the laptop, all for an officer to confirm. The fourth, in Devanagari digits, is misread and stops. Real handwriting is not measured. |
+| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, a rerun on the server gave 3/4 amounts and 18/20 fields, with all four sent to an officer to confirm. The fourth, in Devanagari digits, is misread and stops. It took a median of 17.9 s and at most ₹0.86 a claim. Real handwriting is not measured. |
 
 ## How to repeat this
 

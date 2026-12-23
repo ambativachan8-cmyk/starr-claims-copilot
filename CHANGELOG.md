@@ -171,4 +171,4 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 
 ## M7 · Pending
 
-The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 15:31 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 16:28 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
