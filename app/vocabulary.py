@@ -12,7 +12,7 @@ LABELS = {
     "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?|d/?x|imp(?:ression)?",
     "procedure": r"rx (?:done|given)|(?:procedure|surgery|operation)(?: done| performed)?(?:\s*/\s*(?:procedure|(?:line of )?treatment))?|treatment given",
     "history": r"history",
-    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|serial(?: no\b\.?)?|#)|(?:bill|invoice)(?=\s*:?\s*[a-z]{2,}[-/][\w/-]*\d)",
+    "bill_number": r"(?:bill|invoice|memo)\s*(?:number|no\b\.?|ref\b\.?|serial(?: no\b\.?)?|#)|(?:bill|invoice)(?=\s*:?\s*[a-z]{2,}[-/][\w/-]*\d)",
     "dob": r"date of birth|d\.?o\.?b\b\.?",
     "policy": r"policy(?:\s*(?:number|no\b\.?))?",
     "plan": r"plan",
@@ -30,27 +30,29 @@ SUMMARY_TITLE = r"discharge (?:summary|card|certificate|record|note|sheet|slip|l
 # What else can stand under that title when no illness does.
 NOT_AN_ILLNESS = r"\b(?:hospital|department|dept|division|unit|ward|clinic|centre|center|copy|original|duplicate|confidential|road|nagar|general (?:medicine|surgery))\b"
 
+# An annexure repeats charges of the bill, and an estimate comes before it. Counting either
+# would pay them twice.
+NOT_CHARGED = r"break-?\s?up only|items are already included|\bestimated?\b|quotation|pro-?\s?forma"
 # First match wins. A bill mentions discharge dates and a summary mentions prescriptions.
 PAGE_KINDS = [
-    # An annexure repeats charges of the bill. Counting it would pay them twice.
     ("other", r"break-?\s?up only|items are already included"),
     (
         "bill",
         r"final bill|hospital(?:i[sz]ation)? bill|in-?patient bill|bill of supply|statement of [a-z ]*charges|\bbill ref|\binvoice\b|\bbill (?:no|number)|grand total|(?:particulars|description).*(?:amount|\bqty\b|\brate\b)"
         # "IPD BILL", "Bill: SFG/2026-9917", and "BilNo. 1162" as OCR may read it.
-        r"|\b(?:ipd?|credit|cash|patient|treatment|interim|day-?wise) bill\b|\bbil+\s?no\b|\bbill\s*: ?[a-z]{2,}[-/]",
+        r"|\b(?:ipd?|credit|cash|patient|treatment|interim|day-?wise) bill\b|\bcash memo\b|\bmemo no\b|\bbil+\s?no\b|\bbill\s*: ?[a-z]{2,}[-/]",
     ),
     (
         "discharge",
         # The title may be white on a dark band that OCR could not read.
-        rf"{SUMMARY_TITLE}|diagnosis\s*:|condition (?:at|on) discharge|hospital course",
+        rf"{SUMMARY_TITLE}|diagnosis\s*:|condition (?:at|on) discharge|hospital course|course in hospital",
     ),
     ("id", r"sum insured|member id|starr health insurance"),
     ("other", r"laboratory|\blab\b|diagnostics lab|reference range|haemoglobin"),
     ("prescription", r"prescription|\brx\b|m\.?b\.?b\.?s|\b(?:tab|cap|syp|inj)\b"),
 ]
 
-TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|gross amount|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net )?(?:bill|invoice) (?:amount|total)|amount payable"
+TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|gross amount|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net |final )?(?:bill|invoice) (?:amount|total)|amount payable"
 # Money already paid or given up. It is not an expense, and an officer must see it.
 REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
 DEDUCTION = rf"advance|\bless\b|deposit|refund|\breturn(?:s|ed)?\b|{REDUCTION}"

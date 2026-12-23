@@ -3,7 +3,8 @@ frozen build sat it. Its score is in EVIDENCE.md."""
 
 import pytest
 
-from app.combine import combine
+from app import vision
+from app.combine import combine, same_illness
 from app.rules import adjudicate
 from scripts.sample_policy import policy
 from tests.test_bill_traps import HEAD, NURSING, PATIENT, PHARMACY, ROOM
@@ -91,3 +92,39 @@ def test_the_date_of_a_supplier_invoice_is_not_another_stay(day, conflict):
     invoice = invoice.replace("2026-06-15", day).replace("2026-06-17", day)
     issues = bundle(FINAL, invoice + "Implant 9,000.00\nTOTAL 9,000.00")["issues"]
     assert any(issue.startswith("Conflicting") for issue in issues) == conflict
+
+
+def second_look(text, answer):
+    doc = documents(text)[0]
+    vision.merge(doc, answer)
+    return doc
+
+
+def entry(label, amount, quantity=None, rate=None):
+    return dict(label=label, amount=amount, quantity=quantity, rate=rate)
+
+
+ROWS = [entry("Room rent", 10000), entry("Nursing", 4000), entry("Pharmacy", 5000)]
+
+
+def test_a_room_discounted_in_its_own_row_keeps_its_daily_rate():
+    text = HEAD + "Room rent 2 12,000.00 10% 1,200.00 10,800.00\nNursing 4,000.00\n~~ S,000\n"
+    text += "Rate after concession 5,400.00 a day\nTOTAL 19,800.00\n"
+    rows = [entry("Room rent", 10800, 2, 12000), *ROWS[1:]]
+    doc = second_look(text, dict(kind="bill", lines=rows, total=19800))
+    assert (doc["room"]["rate"], doc["room"]["days"]) == (5400, 2)
+
+
+@pytest.mark.parametrize(
+    "first, second, same",
+    [
+        ("Fibroid uterus", "Multiple fibroids of uterus with heavy bleeding", True),
+        ("Fracture of clavicle", "Displaced fracture of middle third of left clavicle", True),
+        ("Fracture of left femur", "Fracture of right femur", False),
+        ("Fibroid", "Heavy bleeding, no fibroid", False),
+        ("Dengue fever", "Viral fever", False),
+        ("Hypothyroidism", "Primary hyperthyroidism", False),
+    ],
+)
+def test_the_same_illness_in_fewer_words_is_no_conflict(first, second, same):
+    assert same_illness(first, second) == same_illness(second, first) == same

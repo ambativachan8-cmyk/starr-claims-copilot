@@ -151,7 +151,7 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
     assert len(calls) == 1
     with TestClient(app) as client:
         page = client.get(f"/review/{key}").text
-    assert "The core holds decided · ₹15300 · reference TEST" in page
+    assert "The core holds decided · ₹15,300 · reference TEST" in page
 
 
 def test_private_desk_and_public_hook(monkeypatch):

@@ -59,15 +59,15 @@
 <label>Reason for accepting or overriding<textarea name="reason" required minlength="3" maxlength="500"></textarea></label>
 <button>Save officer decision</button></form>{% endif %}
 <p>Core · {{job.sync}}{% if hook_only %} · Claims from the evaluation API are never sent to the core. Upload a claim to try it.{% elif not writes %} · Sending is switched off{% endif %}</p>
-{% if job.receipt %}{% set held = job.receipt.status or {} %}{% if held.ReferenceNumber %}<p>The core holds {{held.Status|lower}}{% if held.PayableAmount %} · ₹{{held.PayableAmount}}{% endif %} · reference {{held.ReferenceNumber}}</p>{% endif %}<details><summary>Core reply</summary><pre>{{job.receipt|tojson(indent=2)}}</pre></details>{% endif %}</section>
+{% if job.receipt %}{% set held = job.receipt.status or {} %}{% if held.ReferenceNumber %}<p>The core holds {{held.Status|lower}}{% if held.PayableAmount %} · {{held.PayableAmount|float|money}}{% endif %} · reference {{held.ReferenceNumber}}</p>{% endif %}<details><summary>Core reply</summary><pre>{{job.receipt|tojson(indent=2)}}</pre></details>{% endif %}</section>
 <section>{{activity()}}
 <details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{stages[step]}} · {{seconds|round(2)}} s</p>{% endfor %}<p>Model cost · ₹{{'%.2f'|format(t.model_inr or 0)}}</p></details></section>
 </div>
-<aside id="evidence">
-<section><div class="top"><h2>Source pages</h2><a id="original" target="_blank" rel="noopener" href="/review/{{job.id}}/page/0">Full size ↗</a></div>
-<select aria-label="Source page" id="pages">{% for d in t.docs %}<option value="/review/{{job.id}}/page/{{d.page}}">{{loop.index}} · {{d.kind|title}} · File {{d.file}}, page {{d.number}}{% if d.copy_of is defined %} · Copy of p{{d.copy_of+1}}{% endif %}</option>{% endfor %}</select>
-<div class="viewer"><img id="scan" src="/review/{{job.id}}/page/0" alt="Selected source document"></div>
-{% for d in t.docs %}<details class="observations" {% if not loop.first %}hidden{% endif %}><summary>Page observations & OCR checks</summary>
+{% set first = (t.docs|selectattr("kind","equalto","bill")|first or t.docs[0]).page %}<aside id="evidence">
+<section><div class="top"><h2>Source pages</h2><a id="original" target="_blank" rel="noopener" href="/review/{{job.id}}/page/{{first}}">Full size ↗</a></div>
+<select aria-label="Source page" id="pages">{% for d in t.docs %}<option value="/review/{{job.id}}/page/{{d.page}}"{% if d.page==first %} selected{% endif %}>{{loop.index}} · {{d.kind|title}} · File {{d.file}}, page {{d.number}}{% if d.copy_of is defined %} · Copy of p{{d.copy_of+1}}{% endif %}</option>{% endfor %}</select>
+<div class="viewer"><img id="scan" src="/review/{{job.id}}/page/{{first}}" alt="Selected source document"></div>
+{% for d in t.docs %}<details class="observations" {% if d.page!=first %}hidden{% endif %}><summary>Page observations & OCR checks</summary>
 {% for key,item in d.observations.items() %}<p>{{key.replace('_',' ')}} · {{source(item,item.value)}}</p>{% endfor %}
 {% if d.identity_note %}<p>{{d.identity_note}}</p>{% endif %}{% if d.copy_of is defined %}<p>Invoice already counted on page {{d.copy_of+1}}.</p>{% endif %}
 {% for read in d.reads %}<small>Read {{loop.index}} · {{read|join(', ')}}</small>{% endfor %}</details>{% endfor %}

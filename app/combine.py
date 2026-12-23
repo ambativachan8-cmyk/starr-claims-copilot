@@ -4,11 +4,20 @@ pick the facts that the rules will use. Conflicts become issues for an officer."
 import re
 from collections import Counter
 from datetime import date, timedelta
+from decimal import Decimal
 from difflib import SequenceMatcher
 
 from dateutil.relativedelta import relativedelta
 
-from app.extract import PAISE, UNREADABLE, adds_up_exactly, line_sum, mismatch, normalize
+from app.cover import without_denials
+from app.extract import (
+    PAISE,
+    UNREADABLE,
+    adds_up_exactly,
+    line_sum,
+    mismatch,
+    normalize,
+)
 from app.readings import amounts, confidence, name_confidence
 from app.vocabulary import INSTITUTION, expense
 
@@ -17,6 +26,9 @@ NO_OPERATION = r"\W*(?:medical|conservative) (?:management|treatment|care)\W*"
 INTERIM = (
     r"^(?!.*\b(?:less|paid|against|includ\w+)\b).*"
     r"\b(?:interim|running|provisional) (?:hospital |ipd? )?bill\b"
+)
+INCLUDES_INTERIM = (
+    r"includ\w+ (?:all )?(?:the )?(?:amounts?|charges|items)\b.{0,30}\b(?:interim|running) bill"
 )
 NO_SUCH_DAY = r"\b(?:3[01][-/. ]+feb|31[-/. ]+(?:apr|jun|sep|nov))[a-z]*[-/., ]+20\d\d"
 
@@ -53,6 +65,7 @@ def drop_interim(bills, notes):
     others = [bill for bill in bills.values() if not bill["interim"]]
     if not interim or len(bills) == 1:
         return []
+    included = [bill for bill in others if re.search(INCLUDES_INTERIM, bill["text"], re.I)]
     for key in interim:
         early, inside = by_expense(bills[key]), []
         for final in others:
@@ -61,6 +74,7 @@ def drop_interim(bills, notes):
             whole = by_expense(final)
             if told and early and all(whole[kind] >= early[kind] for kind in early):
                 inside.append(final)
+        inside = inside or included
         if len(inside) != 1:
             return ["Check whether the final bill already contains the interim bill"]
         bills[key].update(lines=[], room=None, issues=[], contained=True)
@@ -103,6 +117,30 @@ def drop_invoice_dates(docs):
         first, last = stay(bill)
         if first and first == last and stay(bill) != whole and whole[0] <= first <= whole[1]:
             del bill["observations"]["admission_date"], bill["observations"]["discharge_date"]
+
+
+def drop_summary(docs):
+    """Page 1 of a long bill may give one sum per department and the next pages every item.
+    When both add up to the same total they are the same money, so keep the items."""
+    bills = [doc for doc in docs if doc["kind"] == "bill"]
+    for head in bills:
+        file = head.get("file")
+        rest = [d for d in bills if d["page"] > head["page"] and file and d.get("file") == file]
+        total = Decimal(str((head.get("total") or {}).get("amount", 0)))
+        if not adds_up_exactly(head):
+            continue
+        ends = [Decimal(str(d["total"]["amount"])) for d in rest if d.get("total")]
+        if ends in ([], [total]) and sum(map(line_sum, rest)) == total:
+            head.update(lines=[], issues=[], copy_of=rest[0]["page"])
+            printed = head.pop("total")
+            if not ends:
+                rest[-1]["total"] = printed
+            head.pop("room", None)
+            if serial := head["observations"].get("bill_number"):
+                for doc in rest:
+                    doc["observations"].setdefault("bill_number", serial)
+            for doc in rest:
+                doc["proven"] = True  # page 1 confirms the sum, so no amount is in doubt
 
 
 def join_bills(docs):
@@ -215,17 +253,35 @@ def other_policy(doc, expected):
     return shape[0] == shape[1] or confidence(doc, "policy") >= 80
 
 
+def misread_age(doc, real):
+    """A smudged or handwritten 4 for a 1. The digits that pens confuse are 1, 4 and 7, 3 and
+    8, and 5 and 6."""
+    age, real = doc["observations"]["age"]["value"], str(real)
+    wrong = [{a, b} for a, b in zip(age, real) if a != b]
+    alike = len(wrong) == 1 and any(wrong[0] <= set(pen) for pen in ("147", "38", "56"))
+    return len(age) == len(real) and alike and confidence(doc, "age") < 90
+
+
 def check_identity(docs, member, admission):
-    """Compare every page with the core record. Return a flag and notes on weak evidence."""
-    mismatched, notes = False, []
-    ages = [
-        int(doc["observations"]["age"]["value"])
+    """Compare every page with the core record. Return a flag, notes on weak evidence and
+    questions for an officer."""
+    mismatched, notes, issues = False, [], []
+    aged = [
+        doc
         for doc in docs
         if "age" in doc["observations"] and not doc["observations"]["age"].get("unseen")
     ]
+    ages = [int(doc["observations"]["age"]["value"]) for doc in aged]
     if member and admission:
         born = date.fromisoformat(member["DateOfBirth"])
-        ages.append(relativedelta(date.fromisoformat(admission), born).years)
+        real = relativedelta(date.fromisoformat(admission), born).years
+        if real in ages:
+            # Another page prints the right age, so a likely slip of the pen accuses nobody.
+            for doc in [doc for doc in aged if misread_age(doc, real)]:
+                ages.remove(int(doc["observations"]["age"]["value"]))
+                issues.append("Confirm the age on the page")
+                notes.append(f"Page {doc['page'] + 1}: the age may be a misread {real}")
+        ages.append(real)
         # "173" or "1" for 73 is a damaged number, not another person.
         real = str(ages[-1])
         ages = [a for a in ages if a < 111 and (str(a) not in real or a == ages[-1])]
@@ -238,7 +294,7 @@ def check_identity(docs, member, admission):
         if "patient_name" in doc["observations"]
     ]
     if not names:
-        return mismatched, notes
+        return mismatched, notes, issues
     reference = member["MemberName"] if member else names[0][1]["value"]
     for doc, item in names:
         if same_person(item["value"], reference):
@@ -257,7 +313,7 @@ def check_identity(docs, member, admission):
             if item.get("unseen"):
                 continue
             mismatched |= born != member["DateOfBirth"]
-    return mismatched, notes
+    return mismatched, notes, issues
 
 
 def story(doc):
@@ -270,6 +326,20 @@ def story(doc):
     return re.sub(INSTITUTION, "", text, flags=re.I)
 
 
+def same_illness(first, second):
+    """The bill often names the illness in fewer words than the doctor. "Fibroid uterus" is
+    all in "Multiple fibroids of uterus". The other knee, or "no fibroid", is not the same,
+    and one letter parts hypotension from hypertension, so every word must match.
+    The rules look for waiting periods and exclusions in both wordings anyway."""
+
+    def words(text):
+        found = re.findall(r"\w+", text.casefold())
+        return {word.removesuffix("s") for word in found} - {"of", "the", "with", "and", "in"}
+
+    short, long = sorted((first, second), key=lambda text: len(words(text)))
+    return bool(words(short)) and words(short) <= words(without_denials(long))
+
+
 def only_model(*items):
     """A model can invent a date or an age. It may raise a question, never an accusation."""
     return any(item.get("unseen") for item in items)
@@ -278,6 +348,7 @@ def only_model(*items):
 def combine(docs, member, prior_bills):
     """Merge all pages of one claim into fields, bill lines, fraud flags and open issues."""
     flags, notes = set(), []
+    drop_summary(docs)
     bills, issues = join_bills(docs)
     issues += drop_interim(bills, notes)
     claimed = {lookalike(key): key for key in prior_bills}
@@ -316,8 +387,9 @@ def combine(docs, member, prior_bills):
             continue
         winner = Counter(normalize(i["value"]) for i in items).most_common(1)[0][0]
         chosen[key] = next(i for i in items if normalize(i["value"]) == winner)
-        if key in ("admission_date", "diagnosis") and any(
-            normalize(i["value"]) != winner for i in items
+        others = [i["value"] for i in items if normalize(i["value"]) != winner]
+        if key == "admission_date" and others or key == "diagnosis" and any(
+            not same_illness(chosen[key]["value"], other) for other in others
         ):
             issues.append("Conflicting " + key)
         if key in (
@@ -383,7 +455,8 @@ def combine(docs, member, prior_bills):
                 flags.add("impossible_dates")
     else:
         issues.append("Core membership unavailable")
-    mismatched, identity_notes = check_identity(docs, member, admission)
+    mismatched, identity_notes, doubts = check_identity(docs, member, admission)
+    issues += doubts
     if mismatched:
         flags.add("name_age_mismatch")
     return dict(

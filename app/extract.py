@@ -21,6 +21,7 @@ from app.vocabulary import (
     NO_COLON_NEEDED,
     NOT_AN_ILLNESS,
     OTHER_LABELS,
+    NOT_CHARGED,
     PAGE_KINDS,
     REDUCTION,
     SHORT_DIAGNOSIS,
@@ -81,9 +82,15 @@ BARE_NUMBER = r"No[.:]*\s+([A-Z]{2,}[-/][\w/-]*\d[\w/-]*)"
 QUANTITY_UNDER = re.compile(rf"\W*(\d{{1,3}})\s?[x×]\s?({AMOUNT})(?=,?\s|$)", re.I)
 CHARGE_AND_BALANCE = re.compile(rf"(?<![\w,.])({AMOUNT})[\s|=_-]+({AMOUNT})\W*$")
 # The same amount standing alone in its own column.
+BILL_TABLE = r"\bamount\b|particulars|grand total|\btotal\W*$"
+# "1,536.00" or "2,400/-" at the end of a row, but not "150.00 - 200.00" in a laboratory report.
+PRICED_ROW = re.compile(
+    r"(?<![-–\d.,])(?<![-–] )\d[\d,]*\d\d(?:[.,]\d\d|\s?/\s?-)[^\w\n]*(?:\w{1,3}[^\w\n]*)?$",
+    re.M,
+)
 MONEY_CELL = re.compile(rf"(?:{RUPEE}\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
 # A bill with two tables may end in "BILL TOTAL (A + B)".
-TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:[a-d](?:\s*[+&]\s*[a-d])+\W*)?(?:rs\.?|inr|₹)?\W*"
+TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:[a-d](?:\s*[+&]\s*[a-d])+\W*)?(?:rs\.?|inr|₹)?\W*(?:\((?:all days|incl[^)]*)\)\W*)?"
 TAX_ROW = r"\W*(?:[csi]?gst|[o0]st|tax)\b"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
@@ -123,7 +130,7 @@ ROOM_RATES = [
     rf"(?P<days>\d+)\s*days?\s*(?:@|at)\s*{RATE}",
 ]
 # "18-Nov-2026 RM101 Ward charges": the date and the item code are not the expense.
-DATE_AND_CODE = re.compile(rf"^(?:{DATE})\s+(?:[a-z0]{{1,4}}\d{{2,5}}\s+)?", re.I)
+DATE_AND_CODE = re.compile(rf"^(?:{DATE})\s+(?:to\s+(?:{DATE})\s+)?(?:[a-z0]{{1,4}}\d{{2,5}}\s+)?", re.I)
 
 
 # "(H25.9)", "[H25.9]" or "(ICD-10: H25.9)" after a diagnosis. "(right eye)" stays.
@@ -156,11 +163,22 @@ def number(raw):
     return Decimal(raw.replace(",", ""))
 
 
+def named_kind(text):
+    return next((k for k, pattern in PAGE_KINDS if re.search(pattern, text, re.I)), "other")
+
+
 def classify(text):
-    for kind, pattern in PAGE_KINDS:
-        if re.search(pattern, text, re.I):
-            return kind
-    return "other"
+    kind = named_kind(text)
+    # A pharmacy memo names tablets like a prescription, and page 1 of a long bill can lose its
+    # heading. Row after row that ends in money is a bill, and its charges must not vanish.
+    if kind in ("id", "prescription", "other") and not re.search(NOT_CHARGED, text, re.I):
+        enough = 3 if re.search(BILL_TABLE, text, re.I) else 5
+        return "bill" if len(PRICED_ROW.findall(text)) >= enough else kind
+    # Some hospitals print the bill number on the summary too. Nothing else there is a bill.
+    title = re.search(rf"{SUMMARY_TITLE}|course in hospital", text, re.I)
+    if kind == "bill" and title and not PRICED_ROW.search(text):
+        return named_kind(re.sub(r"\bbil+\s?(?:no|number|ref)", "", text, flags=re.I))
+    return kind
 
 
 def labelled_values(text):
@@ -352,6 +370,9 @@ def parse(rows, page):
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
         numbers = part.groups() if part else (1, 1)
         doc["part"], doc["pages"] = (int(re.sub(r"\D", "1", str(n))) for n in numbers)
+        only = doc.get("group_total")
+        if only and "total" not in doc and Decimal(str(only["amount"])) == line_sum(doc):
+            doc["total"] = only  # the only group is the whole bill
         if running_balance(doc):
             return doc
         if "total" in doc:
@@ -475,7 +496,9 @@ def prove_table(doc):
         and not re.search(SUBTOTAL, row["text"], re.I)
         and number(match[1])
     ]
-    for last, (edge, total_row, total) in enumerate(numbers):
+    # Beside "Gross" and "Discount" the last column is what the patient really paid.
+    by_total = sorted(enumerate(numbers), key=lambda entry: (entry[1][1], -entry[1][0]))
+    for last, (edge, total_row, total) in by_total:
         if "total" in doc and doc["total"]["row"] != total_row:
             continue
         # Text from a side panel can share the row, so test each piece on its own.
@@ -654,7 +677,7 @@ def clean_label(label):
     """The name of an expense without its date, code, serial number and stray figures."""
     label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
     # Remove a serial number, even when "7" was read as "is" or "(7 |".
-    label = SERIAL.sub("", label)
+    label = DATE_AND_CODE.sub("", SERIAL.sub("", label))
     label = re.sub(r"[\s\d$.,]{4,}$|\s(?:\d{1,3}|[a-z])$", "", label) or label
     return re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
 
@@ -682,6 +705,8 @@ def read_bill_row(doc, text, source, in_table):
         return quantity_under(doc, text, source)
     # A slashed or dotted zero in the paise reads as a letter or a sign, as in "18150.0e".
     text = re.sub(r"(?<=\d[.,])[0oe@©°]{2}(?!\w)", "00", text, flags=re.I)
+    # "2.400/-" is a comma read as a point, because paise have two digits.
+    text = re.sub(r"(?<![\d.,])(\d{1,3})\.(\d{3})(?=\s?/\s?-)", r"\1,\2", text)
     money = MONEY_ROW.match(text)
     if not money:
         if in_table and re.search(r"\d", text):
@@ -695,6 +720,7 @@ def read_bill_row(doc, text, source, in_table):
             doc["total"] = dict(
                 label=label, amount=float(amount), carried=True, **source
             )
+        doc["grouped"] = len(doc["lines"])
         return True  # Only a table has subtotals, even when its heading was unreadable.
     # A total row may repeat its amount under Gross, Discount and Net columns.
     # The leader before it can end in a scrap, as in "AMOUNT BILLED ~ : : we Rs. 9,000".
@@ -705,6 +731,8 @@ def read_bill_row(doc, text, source, in_table):
     adds_up = len(doc["lines"]) > 2 and amount == line_sum(doc)
     # A bilingual bill prints "कुल योग / TOTAL", and OCR spoils the Hindi half.
     named_total = any(re.fullmatch(TOTAL_LABEL, w, re.I) for w in [words, *words.split("/")])
+    if not named_total and closes_group(doc, words, amount, source):
+        return True
     if named_total or (adds_up and not known):
         doc["total"] = dict(label=words, amount=float(amount), **source)
         return False
@@ -722,6 +750,8 @@ def read_bill_row(doc, text, source, in_table):
     # "Ward: Private" is a detail of the stay. "LAB: CBC, electrolytes" in the table is a charge.
     if ":" in label and not (in_table and known):
         return in_table
+    if columns and "." in columns[3] and int(columns[2]) * number(columns[3]) * 100 == amount:
+        amount /= 100  # "5 24.00 12000" lost the point that its own product puts back.
     if columns := GROSS_LESS_DISCOUNT.search(label):
         quantity, rate, gross, discount = map(number, columns.groups())
         if quantity * rate == gross:
@@ -737,6 +767,17 @@ def read_bill_row(doc, text, source, in_table):
     if amount != int(amount):
         doc["issues"].append(PAISE)
     doc["lines"].append(dict(label=clean_label(label), amount=float(amount), **stay, **source))
+    return True
+
+
+def closes_group(doc, words, amount, source):
+    """ "Department total" may read "Cepar inven total". It equals the rows of its own group."""
+    group = doc["lines"][doc.get("grouped", 0) :]
+    whole = sum(Decimal(str(line["amount"])) for line in group)
+    if not group or whole != amount or not re.search(r"\w\W+total\W*$", words, re.I):
+        return False
+    doc["group_total"] = dict(label=words, amount=float(amount), **source)
+    doc["grouped"] = len(doc["lines"])
     return True
 
 

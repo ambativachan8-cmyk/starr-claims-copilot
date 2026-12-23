@@ -8,7 +8,7 @@ An officer can open a recommendation, select a bill line, see the highlighted sc
 
 The patient, hospital and policy in this picture are invented.
 
-**Status on 23 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). M7 waits for the full change request. On 23 Dec the portal still showed only its one-line summary.
+**Status on 24 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). M7 waits for the full change request. On 24 Dec the portal still showed only its one-line summary.
 
 [Architecture](ARCHITECTURE.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
 
@@ -149,6 +149,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 23 Dec | Claude Code made the rules read every limit from the policy PDF, and fixed the bill and Hindi faults of a sixth exam. Separate Claude agents wrote that exam and 67 policy rewordings without seeing the code, and a third reproduced 16 reliability and security faults, all now fixed. It then worked through every miss of the sixth exam. | First scores were recorded before any fix. The 278 practice claims were run again after each step. |
 | 23 Dec | Claude Code updated the live server, broke the code on purpose to find missing tests, and walked through the desk in a browser. One Claude agent hunted for wrong payments and reproduced ten. Another graded the entry against the scoring table. | All ten are fixed, with answers worked out by hand in [the tests](tests/test_bill_traps.py). The newest code ran on the server in a throwaway copy, not on the live desk. |
 | 23 Dec | Separate Claude agents reworked the reader, the policy rules, the queue and Hindi handwriting, each on its own branch. Claude Code merged them, then sat a seventh exam written by another agent and worked through its misses. | The first score was recorded before any fix. All earlier exams were scored again after each step. |
-| 24 Dec | An independent Claude agent worked 37 hard claims out by hand, and another wrote an eighth exam. Claude Code settled each disagreement, sat the exam once on a frozen build and fixed its general faults. | The first score was recorded before any fix. The 348 practice claims gave the same answers before and after. |
+| 24 Dec | An independent Claude agent worked 37 hard claims out by hand, and two others wrote an eighth and a ninth exam. Claude Code settled each disagreement, sat each exam once on a frozen build and fixed its general faults. | Each first score was recorded before any fix. The ninth found two wrong amounts on the live build. The organizer's 20 labels still match in full. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

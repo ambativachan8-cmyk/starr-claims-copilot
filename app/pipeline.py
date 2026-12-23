@@ -12,7 +12,7 @@ import cv2
 
 from app import config, vision
 from app.clauses import SPENT, cost_inr, interpret
-from app.combine import combine
+from app.combine import combine, drop_summary
 from app.files import MAX_BATCH, MAX_FILE
 from app.pages import render
 from app.policy import wording
@@ -91,6 +91,7 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
         member, times["policy"] = membership.result()
         member = usable(member)
     start = perf_counter()
+    drop_summary(docs)
     first = copy.deepcopy(docs)
     bundle = combine(docs, member, prior)
     times["vision"] = 0

@@ -231,6 +231,18 @@ It scored 17 of 30 decisions and 28 of 30 amounts on first attempt, with nothing
 - Do not take the date on a supplier's invoice for another stay.
 - Do not ask an officer to confirm "medical management" as an operation.
 
+## 24 December 2026 · A ninth exam, on the live build
+
+It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18 on claims in the organizer's style. Two claims were settled for a wrong amount without an officer. [Results](EVIDENCE.md) keeps that score apart from the later ones.
+
+- Pay the last column of a bill that prints Gross, Discount and Net.
+- Read a pharmacy cash memo, and any page whose rows end in money, as a bill.
+- Count a bill once when page 1 sums up the items on the next pages.
+- Leave out an interim bill when the final bill says that it includes every amount of it.
+- Ask about one shaky digit in an age instead of raising a fraud flag.
+- Accept two names for one illness, such as "Fibroid uterus" and "Multiple fibroids of uterus".
+- Open a claim on its bill, and show the first open question in the queue.
+
 ## M7 · Pending
 
-The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 00:24 on 24 Dec it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 01:28 on 24 Dec it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

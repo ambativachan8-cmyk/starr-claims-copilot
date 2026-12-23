@@ -13,6 +13,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from decimal import InvalidOperation
 from difflib import SequenceMatcher
+from itertools import pairwise
 from pathlib import Path
 
 import httpx
@@ -222,6 +223,11 @@ def merge_facts(doc, answer, others=()):
             continue
         test = has_date if field.endswith("_date") or field == "dob" else has_words
         index = row_with(doc, test, value)
+        if index is None and test is has_words:
+            # A long diagnosis can run on into the next row.
+            pairs = pairwise(printed_rows(doc))
+            both = (i for (i, a), (_, b) in pairs if test(f"{a['text']} {b['text']}", value))
+            index = next(both, None)
         seen = index is not None or elsewhere(doc, test, value)
         # The model sees one page at a time. A date it shares with another page is no guess.
         seen |= field.endswith("_date") and (field, value) in dates
@@ -288,8 +294,12 @@ def proven_row(doc, amount, index, entry):
     if right_product(rate, quantity, amount):
         return True
     # "2 7,500 15,000 10% 1,500 13,500": the row prints the gross and what was taken off.
-    gross, text = rate * quantity, doc["rows"][index]["text"] if index is not None else ""
-    return gross > amount and has_amount(text, gross) and has_amount(text, gross - amount)
+    # The model may give that gross as the rate.
+    text = doc["rows"][index]["text"] if index is not None else ""
+    return any(
+        gross > amount and has_amount(text, gross) and has_amount(text, gross - amount)
+        for gross in (rate, rate * quantity)
+    )
 
 
 def merge_bill(doc, answer):
@@ -363,20 +373,17 @@ def merge_bill(doc, answer):
     proofs = [proven_row(doc, amount, index, entry) for _, amount, index, _, entry in lines]
     confirm |= False in proofs
     doc["lines"] = []
-    for label, amount, index, seen, entry in lines:
+    for (label, amount, index, seen, entry), proven in zip(lines, proofs):
         where = place(doc, index, label, seen)
         line = dict(label=label, amount=float(amount), **where)
-        rate, quantity = money(entry.get("rate")), money(entry.get("quantity"))
-        # Half the rate for twice the days is the same rent and would hide the room cap.
-        printed = rate and (
-            row_with(doc, has_amount, rate) is not None
-            or elsewhere(doc, has_amount, rate)
-        )
+        quantity = money(entry.get("quantity"))
+        # What a day really cost, after any discount the row proves. Half the rate for twice
+        # the days is the same rent and would hide the room cap, so the page must print it.
+        rate = amount / quantity if proven else None
         if (
             expense(label) == "room"
-            and printed
-            and quantity
-            and rate * quantity == amount
+            and rate
+            and (row_with(doc, has_amount, rate) is not None or elsewhere(doc, has_amount, rate))
         ):
             line["rate"] = float(rate)
             doc["room"] = dict(
@@ -408,7 +415,7 @@ def merge(doc, answer, others=()):
     if doc["kind"] not in ("bill", "discharge") and kind in KINDS:
         doc["kind"] = kind
     merge_facts(doc, answer, others)
-    if doc["kind"] == "bill":
+    if doc["kind"] == "bill" and not doc.get("proven"):
         merge_bill(doc, answer)
     doc["second_reading"] = True
 
