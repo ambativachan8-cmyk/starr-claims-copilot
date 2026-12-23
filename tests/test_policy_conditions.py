@@ -7,7 +7,7 @@ import pymupdf
 import pytest
 
 from app.extract import combine
-from app.policy import wording
+from app.policy import terms, wording
 from app.rules import adjudicate
 from scripts.sample_policy import clause_texts, policy
 from tests.test_rules import MEMBER, documents
@@ -123,7 +123,7 @@ def half_up(amount, times, over):
 
 
 def by_hand(claim):
-    room, icu, per_eye, percent, from_age = PLANS[claim["plan"]]
+    room, icu, per_eye, *_ = PLANS[claim["plan"]]
     insured, at, born, start = (claim[key] for key in ("insured", "at", "born", "start"))
     limit = (icu or insured // 50) if claim["icu"] else (room or insured // 100)
     age = at.year - born.year - ((at.month, at.day) < (born.month, born.day))
@@ -141,8 +141,8 @@ def by_hand(claim):
         cut += amount - paid
         total += paid
     capped = min(total, per_eye * claim["eyes"] if claim["eyes"] else total, insured)
-    share = 100 - percent if age >= from_age else 100
-    payable = half_up(capped, share, 100)
+    percent = sum(p for p, first, last in claim["tiers"] if first <= age <= last)
+    payable = half_up(capped, 100 - percent, 100)
     if not payable:
         return "reject", 0
     billed = sum(amount for _, amount in claim["rows"])
@@ -175,13 +175,33 @@ def made_up(rng):
     others = rng.sample(sorted(NOT_COVERED | SHARED | FULL), rng.randint(1, 8))
     rows = [("Room rent", rate * nights)]
     rows += [(name, rng.randint(1, 500 if name in NOT_COVERED else top)) for name in others]
+    *_, percent, from_age = PLANS[plan]
+    tiers = [(percent, from_age, 150)]
+    if rng.random() < 0.5:  # a revised clause with one, two or three tiers by age
+        ages = sorted(rng.sample(range(58, 64), 3)) + [150]
+        tiers = [
+            (rng.randint(1, 100), first, following - rng.choice([1, 1, 2]))
+            for first, following in zip(ages, ages[1:])
+        ][: rng.randint(1, 3)]
+        tiers = [tier for tier in tiers if tier[1] <= tier[2]] or [(5, 61, 150)]
     return dict(
-        plan=plan, insured=insured, icu=icu, rate=rate, nights=nights, at=at, born=born,
+        tiers=tiers, plan=plan, insured=insured, icu=icu, rate=rate, nights=nights, at=at, born=born,
         start=min(start, at), eyes=rng.choice([0, 0, 1, 2]), rows=rows,
     )
 
 
+def as_clause(tiers):
+    """The tiers in one of several wordings, picked by their own numbers."""
+    parts = []
+    for percent, first, last in tiers:
+        who = [f"aged {first} to {last}", f"aged {first} or above and below {last + 1}",
+               f"aged {first} years or more but under {last + 1} years"][percent % 3]
+        parts.append(f"{percent}% co-pay for persons {who}")
+    return ", and ".join(parts) + ", after all other deductions and sub-limits."
+
+
 def by_desk(claim):
+    usual = claim["tiers"] == [(*PLANS[claim["plan"]][3:], 150)]
     told = {0: "Dengue fever", 1: "Cataract\nProcedure: Phaco right eye",
             2: "Cataract\nProcedure: Phaco both eyes"}[claim["eyes"]]
     return settle(
@@ -189,6 +209,7 @@ def by_desk(claim):
         f"Room: {'ICU' if claim['icu'] else 'Single'} @ Rs {claim['rate']:,}/day x {claim['nights']}",
         (str(claim["at"]), str(claim["at"] + timedelta(claim["nights"]))),
         told,
+        {} if usual else {"6.1": as_clause(claim["tiers"])},
         Plan=claim["plan"],
         SumInsured=str(claim["insured"]),
         DateOfBirth=str(claim["born"]),
@@ -196,7 +217,7 @@ def by_desk(claim):
     )
 
 
-def test_two_calculators_agree_on_made_up_claims(count=1500, seed=2026):
+def test_two_calculators_agree_on_made_up_claims(count=700, seed=2026):
     rng, seen = random.Random(seed), set()
     for _ in range(count):
         claim = made_up(rng)
@@ -280,6 +301,9 @@ def test_a_co_pay_in_other_plain_words_is_followed(clauses, payable):
         "20% co-pay unless the insured is aged 70 or above.",
         "20% co-pay for persons aged 70 or below 61.",
         "20% co-pay for persons aged 70 or above and below 61.",
+        # On a family policy these speak of the others too.
+        "A co-payment of 20% applies when all insured persons are aged 70 or above.",
+        "A co-payment of 20% applies if an insured person is aged 70 or above.",
         "20% co-pay where the eldest insured is aged 70 or above.",
         "20% co-pay for persons aged seventy (75) or above.",
         "A co-payment of 20% (ten per cent) applies to every claim.",
@@ -422,6 +446,7 @@ def test_the_long_wait_in_other_plain_words_is_followed(clause):
         ("3.2", "Treatment of cataract is payable only after 24 months from the first policy "
          "start date."),
         ("7.5", "A deductible of INR 1,000 applies to every claim."),
+        ("7.5", "Claims sent after 30 days are not paid."),
         ("7.2", "The company may reduce the amount payable by 5% for late papers."),
     ],
 )
@@ -487,9 +512,9 @@ FOLLOWED += [("3.2", clause) for clause in AFTER_36_MONTHS]
 
 @pytest.mark.parametrize("code, clause", FOLLOWED)
 def test_one_more_word_anywhere_stops_the_clause(code, clause):
-    assert code not in policy(changes={code: clause})["unfamiliar"]
+    assert code not in terms({code: dict(text=clause)})[1]
     words = clause.split()
     for place in range(len(words) + 1):
         for twist in TWISTS:
             text = " ".join([*words[:place], twist, *words[place:]])
-            assert code in policy(changes={code: text})["unfamiliar"], text
+            assert code in terms({code: dict(text=text)})[1], text

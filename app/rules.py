@@ -174,7 +174,11 @@ def room_ratio(bundle, daily, icu_daily):
         # unclear which cut the linked fees take, so an officer decides below.
         if all(rate <= (icu_daily if icu else daily) for icu, rate in stays):
             limit = icu_daily if all(icu for icu, _ in stays) else daily
-            return limit, F(1), odd_days(days, nights, False) if len(stays) == 1 else None
+            return (
+                limit,
+                F(1),
+                odd_days(days, nights, False) if len(stays) == 1 else None,
+            )
         if len(stays) == 1 and len(bundle["rooms"]) == 1:
             # A day-wise bill repeats the same room on every date.
             bundle["rooms"][0].update(rate=rents[0]["rate"], days=days)
@@ -350,7 +354,9 @@ def adjudicate(bundle, member, policy, reading=None):
         ):
             issues.append("Check clause 4.3: which eyes were operated in this stay")
         elif remaining > cataract and (
-            care is not None and "3.2" not in care or not re.search(EYE_SURGERY, done, re.I)
+            care is not None
+            and "3.2" not in care
+            or not re.search(EYE_SURGERY, done, re.I)
         ):
             issues.append("Check clause 4.3: this stay may not be for the cataract")
         if remaining > cataract * eyes:
@@ -360,10 +366,12 @@ def adjudicate(bundle, member, policy, reading=None):
     percent = copay_at(age, terms)
     if remaining and percent:
         if steps and not terms["copay_last"]:
-            issues.append("Check clause 6.1: is the co-pay taken before or after the cap?")
+            issues.append(
+                "Check clause 6.1: is the co-pay taken before or after the cap?"
+            )
         apply(
             "6.1",
-            f"Co-pay {percent}% at age {age or 'unknown'}",
+            f"Co-pay {percent}% at age {'unknown' if age is None else age}",
             remaining * (100 - F(str(percent))) / 100,
         )
     # Allocate final caps pro rata. Differences of rounded running totals sum exactly.

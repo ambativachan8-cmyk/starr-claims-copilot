@@ -25,6 +25,14 @@ WORDS |= {word: n * 10 for n, word in enumerate(TENS, 2)}
 IN_WORDS = rf"\b(?:(?:{'|'.join(TENS)})(?:[ -](?:{'|'.join(ONES[1:10])}))?|{'|'.join(ONES)})\b"
 
 
+def digits(match):
+    """ "seventy-five" becomes 75 and "four thousand" becomes 4000."""
+    *small, last = re.split("[ -]", match[0])
+    if last != "thousand":
+        return str(sum(WORDS[word] for word in (*small, last)))
+    return str(1000 * sum(WORDS[word] for word in small))
+
+
 def older(match):
     return f"aged {int(match[1]) + 1} or above"  # ages are completed years
 
@@ -35,10 +43,7 @@ def younger(match):
 
 # Different words for one meaning become the same words, in this order.
 SAME = [
-    (rf"{IN_WORDS}(?: thousand\b)?", lambda match: str(
-        sum(WORDS.get(word, 0) for word in re.split("[ -]", match[0]))
-        * (1000 if "thousand" in match[0] else 1)
-    )),
+    (rf"{IN_WORDS}(?: thousand\b)?", digits),
     (r" ?(?:%|\bper ?cent\b)", "%"),
     (r"(?<!\S)(\S+) \(\1\)", r"\1"),  # seventy (70)
     (r"(?:₹|\brs\b\.?|\brupees\b) ?(?=\d)", "inr "),
@@ -79,8 +84,10 @@ COPAY = r"co-?pay(?:ment)?"
 CHARGE = rf"(?:an? )?(?:{COPAY} of )?(?P<percent>\d+(?:\.\d+)?)%(?: {COPAY})?"
 APPLIES = r"(?: (?:applies|apply|is (?:payable|applicable|charged)|(?:shall|will) apply))?"
 EVERYONE = r"(?:to|for|on) (?:every|each|all) (?:admissible )?claims?(?: irrespective of age)?"
+# "When all insured persons are 70" is about the others on the policy too, so it is left out.
 PERSON = (
-    r"(?:(?:when|if|where|for|to|by) )?(?:(?:(?:the|an?|every|all) )?"
+    r"(?:(?:when|if|where) (?:the insured(?: person| member)? (?:is|has) )?"
+    r"|(?:(?:for|to|by) )?(?:(?:the|an?|every|all) )?"
     r"(?:insured(?: persons?| members?)?|persons?|members?)(?: who)?(?: is| are| has| have)? )?"
 )
 AGED = (
@@ -147,11 +154,12 @@ FORMS = {
 }
 # "Gloves unless used in theatre" is a condition, not an item.
 CONDITION = (
-    r"\b(?:unless|except\w*|if|when|where|only|but|not|no|until|exceed\w*|other|in|for|below|"
-    r"under|above|over|during|before|after|within|with|without|due|from|by|related|such|similar)\b"
+    r"\b(?:unless|except\w*|if|when|where|only|but|not|no|until|exceed\w*|other|in|for|from|"
+    r"by|due|with|within|without|before|during|after|below|under|above|over|or|than|least|"
+    r"per|every|related|such|similar)\b"
 )
 # Section 7 is about paperwork, unless it speaks of the amount.
-MONEY = rf"%|\binr\b|{COPAY}|deductib|payable|reduc|sub-?limit|waive"
+MONEY = rf"%|\binr\b|{COPAY}|deductib|payable|\bpaid\b|reduc|limit|waive|cover|exclu|refus|reject"
 
 
 def names(text, known):
@@ -212,7 +220,8 @@ def terms(clauses):
             values["listed"], clear = names(values["listed"], LISTED)
             # A lost name beside a new one may be the old one reworded, as "cataract
             # surgery" for cataract. Our word list would not know the new name.
-            clear &= set(LISTED) <= set(values["listed"]) or set(values["listed"]) <= set(LISTED)
+            old, now = set(LISTED), set(values["listed"])
+            clear = clear and (old <= now or now <= old)
         if match and clear:
             found |= values
         else:
