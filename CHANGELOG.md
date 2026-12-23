@@ -202,7 +202,7 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Accept a discount printed in its own row when the row proves it.
 - Treat a companion's bed as an attendant charge, not as the patient's room.
 - Answer both parts of a question such as "Why was nursing reduced, and did the patient have surgery?". The desk had answered the first and said nothing about the second.
-- Split the four longest functions into named steps. All 356 practice results stayed identical.
+- Split the payment rules, the bill row reader and the worker into named steps. All 348 practice claims gave identical results.
 
 ## M7 · Pending
 
