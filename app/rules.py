@@ -6,7 +6,7 @@ from fractions import Fraction as F
 
 from dateutil.relativedelta import relativedelta
 
-from app.policy import allowance
+from app.policy import allowance, copay_at
 from app.schemas import ClaimResult
 from app.vocabulary import (
     ACCIDENT,
@@ -357,14 +357,14 @@ def adjudicate(bundle, member, policy, reading=None):
             apply("4.3", f"Cataract cap × {eyes} eye(s)", cataract * eyes)
     if remaining > insured:
         apply("1.3", "Sum insured, before prior utilisation", F(insured))
-    percent, from_age = terms.get("copay", 0), terms.get("from_age", 0)
-    # A co-pay at every age needs no admission date to know the age.
-    due = percent and (not from_age or age is not None and age >= from_age)
-    if remaining and due:
+    percent = copay_at(age, terms)
+    if remaining and percent:
+        if steps and not terms["copay_last"]:
+            issues.append("Check clause 6.1: is the co-pay taken before or after the cap?")
         apply(
             "6.1",
             f"Co-pay {percent}% at age {age or 'unknown'}",
-            remaining * F(100 - percent, 100),
+            remaining * (100 - F(str(percent))) / 100,
         )
     # Allocate final caps pro rata. Differences of rounded running totals sum exactly.
     factor = remaining / subtotal if subtotal else F(0)

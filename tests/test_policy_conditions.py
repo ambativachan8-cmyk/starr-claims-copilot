@@ -3,11 +3,13 @@
 import random
 from datetime import date, timedelta
 
+import pymupdf
 import pytest
 
 from app.extract import combine
+from app.policy import wording
 from app.rules import adjudicate
-from scripts.sample_policy import policy
+from scripts.sample_policy import clause_texts, policy
 from tests.test_rules import MEMBER, documents
 
 YOUNG = dict(DateOfBirth="1980-01-01")
@@ -206,3 +208,288 @@ def test_two_calculators_agree_on_made_up_claims(count=1500, seed=2026):
         seen |= {step["code"] for step in trace["steps"]} | {result["decision"]}
     # Every rule took part, so agreement means something.
     assert seen == {"4.3", "1.3", "6.1", "approve", "partial", "reject"}
+
+
+# How the policy may say it. Ages are completed years at admission.
+TWENTY_FROM_70 = [
+    "A co-payment of 20% applies only from age 70.",
+    "20% co-pay for persons aged seventy or above.",
+    "A co-payment of twenty per cent applies to insured persons aged 70 years or more.",
+    "Co-payment of 20 percent applies when the insured is over 69 years of age.",
+    "A 20% co-payment shall apply when the insured person is aged seventy (70) or above on "
+    "the date of admission, after all other deductions and sub-limits.",
+    "Members who have completed 70 years of age pay a co-payment of 20%.",
+    "When the insured person is aged 70 or above, a co-payment of 20% applies.",
+    "0% co-payment for persons aged up to the age of 69 and 20% from the age of 70.",
+]
+BANDS = [
+    "A co-payment of 10% applies when the insured is aged 61 or above and below 70.",
+    "10% co-pay for persons aged 61 to 69.",
+    "Co-payment of ten per cent is payable by members aged 61 years or above but under 70.",
+]
+TIERS = [
+    "A co-payment of 10% applies when the insured is aged 61 to 69 and 20% when aged 70 or above.",
+    "10% co-pay for persons aged 61 or above and below 70, and 20% co-pay for persons aged 70 "
+    "or above, after all other deductions and sub-limits.",
+    "A co-payment of 10% applies from age 61 to 69. A co-payment of 20% applies from age 70.",
+]
+EVERYONE = [
+    "A 10% co-payment applies to all claims.",
+    "Co-payment of ten percent is applicable on each admissible claim irrespective of age, "
+    "after all other deductions and sub-limits.",
+]
+
+
+def share_paid(clause, age):
+    born = f"{2026 - age}-06-15"  # a birthday on the day of admission
+    return outcome([("Pharmacy", 10000)], wording={"6.1": clause}, DateOfBirth=born)
+
+
+@pytest.mark.parametrize(
+    "clauses, payable",
+    [
+        (TWENTY_FROM_70, {60: 10000, 69: 10000, 70: 8000, 90: 8000}),
+        (BANDS, {60: 10000, 61: 9000, 69: 9000, 70: 10000}),
+        (TIERS, {60: 10000, 61: 9000, 69: 9000, 70: 8000}),
+        (EVERYONE, {5: 9000, 80: 9000}),
+    ],
+)
+def test_a_co_pay_in_other_plain_words_is_followed(clauses, payable):
+    for clause in clauses:
+        for age, rupees in payable.items():
+            decision = "approve" if rupees == 10000 else "partial"
+            assert share_paid(clause, age) == (decision, rupees), (clause, age)
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        # Which one applies at 75, or do both?
+        "10% when aged 61 or above and 20% when aged 70 or above co-payment applies.",
+        "A co-payment of 10% applies when the insured is aged 61 or above and 20% when aged 70 "
+        "or above.",
+        "A co-payment of 10% applies to every claim and 20% when aged 70 or above.",
+        "10% co-pay for persons aged 61 to 70 and 20% co-pay for persons aged 70 or above.",
+        "A co-payment of 10% applies when the insured is aged between 61 and 70.",
+        "20% co-pay for persons aged 70 or above, up to INR 5,000.",
+        "20% co-pay for persons aged 70 or above, except accidents.",
+        "20% co-pay for persons aged 70 or above in a non-network hospital.",
+        "20% co-pay for planned admissions of persons aged 70 or above.",
+        "20% co-pay for persons aged 70 or above at entry.",
+        "20% co-pay for persons not aged 70 or above.",
+        "20% co-pay unless the insured is aged 70 or above.",
+        "20% co-pay for persons aged 70 or below 61.",
+        "20% co-pay for persons aged 70 or above and below 61.",
+        "20% co-pay where the eldest insured is aged 70 or above.",
+        "20% co-pay for persons aged seventy (75) or above.",
+        "A co-payment of 20% (ten per cent) applies to every claim.",
+        "A co-payment of 120% applies to every claim.",
+        "A co-payment of 20% applies from 1 April 2027.",
+        "A co-payment of 20% applies to every second claim.",
+        "A deductible of 20% applies to every claim.",
+        "20% applies to every claim.",
+        "A co-payment of 10% applies to every claim. The company may waive it.",
+        "A co-payment of INR 20 applies to every claim.",
+        "",
+    ],
+)
+def test_a_co_pay_with_a_condition_or_two_answers_reaches_an_officer(clause):
+    for age in (50, 65, 75):
+        assert share_paid(clause, age)[0] == "query", age
+
+
+@pytest.mark.parametrize(
+    "rows, told, insured",
+    [([("Pharmacy", 60000)], "Cataract right eye", 500000), ([("Pharmacy", 60000)], "Flu", 50000)],
+)
+def test_a_co_pay_that_does_not_say_it_comes_last_stops_only_at_a_cap(rows, told, insured):
+    """10% off 60,000 and then the cap pays more than the cap and then 10% off."""
+    silent = {"6.1": "A co-payment of 10% applies to every claim."}
+    last = {"6.1": "A co-payment of 10% applies to every claim, after all other deductions."}
+    member = dict(told=told, SumInsured=str(insured))
+    assert outcome(rows, wording=silent, **member)[0] == "query"
+    assert outcome(rows, wording=last, **member)[0] == "partial"
+    assert outcome([("Pharmacy", 1000)], wording=silent, **member) == ("partial", 900)
+
+
+ROOM = [
+    "Room rent is limited to Rs 4,000 a day for a normal room and Rs. 9,000 a day for ICU.",
+    "Room rent is payable up to four thousand rupees per day for a normal room and up to nine "
+    "thousand rupees per day for an ICU.",
+    "Room rent is covered up to ₹4,000 per day for a normal room and 1.8% of the sum insured "
+    "per day for intensive care.",
+    "Room rent is payable up to INR 9,000 per day for ICU and INR 4,000 per day for a normal "
+    "room.",
+]
+
+
+@pytest.mark.parametrize("clause", ROOM)
+def test_a_room_limit_in_other_plain_words_is_followed(clause):
+    rows, wording = [("Room rent", 20000)], {"4.1": clause}
+    single, icu = (f"Room: {kind} @ Rs 10,000/day x 2" for kind in ("Single", "ICU"))
+    assert outcome(rows, single, wording=wording, **YOUNG) == ("partial", 8000)
+    assert outcome(rows, icu, wording=wording, **YOUNG) == ("partial", 18000)
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "Room rent is payable up to 1% of the sum insured or INR 4,000 per day, whichever is "
+        "lower, for a normal room and INR 9,000 per day for ICU.",
+        "Room rent is payable up to INR 4,000 per day for a normal room.",
+        "Room rent is payable up to INR 4,000 per day for a normal room and INR 9,000 per day "
+        "for ICU, for the first 7 days.",
+        "Room rent is payable up to INR 4,000 per stay for a normal room and INR 9,000 per "
+        "stay for ICU.",
+        "Room rent is payable up to 1.2.3% of the sum insured per day for a normal room and "
+        "INR , per day for ICU.",
+    ],
+)
+def test_a_room_limit_with_a_condition_reaches_an_officer(clause):
+    rows = [("Room rent", 6000)]
+    room = "Room: Single @ Rs 3,000/day x 2"
+    assert outcome(rows, room, wording={"4.1": clause}, **YOUNG)[0] == "query"
+
+
+def test_a_cataract_limit_in_other_plain_words_is_followed():
+    eye = dict(told="Cataract right eye", **YOUNG)
+    for clause in (
+        "Cataract surgery is payable up to Rs 25,000 for each eye, inclusive of all charges, "
+        "after other deductions.",
+        "Cataract surgery is limited to twenty-five thousand rupees per eye, including all "
+        "charges, after other deductions.",
+    ):
+        found = outcome([("Pharmacy", 60000)], wording={"4.3": clause}, **eye)
+        assert found == ("partial", 25000), clause
+    for clause in (
+        "Cataract surgery is paid up to INR 25,000 per eye.",
+        "Cataract surgery is paid up to INR 25,000, inclusive of all charges, after other "
+        "deductions.",
+        "Cataract surgery is paid up to INR 25,000 per eye, inclusive of all charges except the "
+        "lens, after other deductions.",
+    ):
+        assert outcome([("Pharmacy", 60000)], wording={"4.3": clause}, **eye)[0] == "query"
+
+
+FIRST_45_DAYS = [
+    "Any illness contracted within the first forty-five days of the first policy start date is "
+    "not covered. This does not apply to accidents.",
+    "Expenses for any illness contracted during the first 45 days from the first policy start "
+    "date are not payable, except for accidents.",
+]
+AFTER_36_MONTHS = [
+    "Cataract, knee replacement and kidney stones are covered only after three years of "
+    "continuous cover from the first policy start date.",
+    "Treatment for cataract, knee replacement and kidney stones is not payable until "
+    "thirty-six months of continuous coverage from the start date of the first policy.",
+]
+
+
+@pytest.mark.parametrize("clause", FIRST_45_DAYS)
+def test_the_first_wait_in_other_plain_words_is_followed(clause):
+    for start, decision in (("2026-05-01", "approve"), ("2026-05-02", "reject")):
+        found = outcome([("Pharmacy", 100)], wording={"3.1": clause},
+                        **YOUNG | dict(FirstPolicyStartDate=start))
+        assert found[0] == decision, start
+
+
+@pytest.mark.parametrize("clause", AFTER_36_MONTHS)
+def test_the_long_wait_in_other_plain_words_is_followed(clause):
+    for start, decision in (("2023-06-15", "approve"), ("2023-06-16", "reject")):
+        found = outcome([("Pharmacy", 100)], told="Kidney stones", wording={"3.2": clause},
+                        **YOUNG | dict(FirstPolicyStartDate=start))
+        assert found[0] == decision, start
+
+
+@pytest.mark.parametrize(
+    "code, clause",
+    [
+        ("3.1", "Expenses for any illness contracted within 30 days of the policy start date are "
+         "not payable. This does not apply to accidents."),  # a renewal starts one too
+        ("3.1", "Expenses for any illness contracted within 30 days of the first policy start "
+         "date are not payable."),
+        ("3.1", "Expenses for any illness contracted within 30 days of the first policy start "
+         "date are not payable. This does not apply to accidents or renewals."),
+        ("3.2", "Treatment of cataract in persons below sixty, inguinal hernia, knee "
+         "replacement, hysterectomy and kidney stones is payable only after 24 months of "
+         "continuous coverage from the first policy start date."),
+        ("3.2", "Treatment of cataract and related complications is payable only after 24 "
+         "months of continuous coverage from the first policy start date."),
+        # The word list knows "cataract", and would look for "cataract surgery" to the letter.
+        ("3.2", "Treatment of cataract surgery, inguinal hernia, knee replacement, hysterectomy "
+         "and kidney stones is payable only after 24 months of continuous coverage from the "
+         "first policy start date."),
+        ("3.2", "Treatment of cataract is payable only after 24 months from the first policy "
+         "start date."),
+        ("7.5", "A deductible of INR 1,000 applies to every claim."),
+        ("7.2", "The company may reduce the amount payable by 5% for late papers."),
+    ],
+)
+def test_other_conditions_in_a_wait_or_a_new_clause_reach_an_officer(code, clause):
+    new = YOUNG | dict(FirstPolicyStartDate="2025-06-01")
+    rows = [("Pharmacy", 10000)]
+    assert outcome(rows, told="Cataract right eye", wording={code: clause}, **new)[0] != "approve"
+    assert outcome(rows, wording={code: clause}, **new)[0] == "query"
+
+
+HEADINGS = "Definitions,Coverage,Waiting periods,Limits,Exclusions,Cost sharing,Claims".split(",")
+TITLE = "Starr Smart Health: Policy Wording\n"
+
+
+def printed(folder, change=lambda text: text):
+    """The sample policy as a PDF. A form feed starts a new page."""
+    clauses, text = clause_texts("SMART"), TITLE
+    for number, heading in enumerate(HEADINGS, 1):
+        text += f"{number}. {heading}\n"
+        text += "".join(f"{c} {t}\n" for c, t in clauses.items() if c[0] == str(number))
+    with pymupdf.open() as pdf:
+        for page in change(text).split("\f"):
+            pdf.new_page().insert_textbox((40, 40, 560, 800), page, fontsize=9)
+        pdf.save(folder / "smart_policy_wording.pdf")
+    return wording(str(folder), "SMART")
+
+
+def test_the_printed_policy_is_read_across_pages(tmp_path):
+    whole = printed(tmp_path)
+    assert whole["unfamiliar"] == [] and whole["terms"] == policy()["terms"]
+    (tmp_path / "two").mkdir()
+    # A page may start with the title again, and a sentence may run over the page.
+    two = printed(tmp_path / "two", lambda t: t.replace("5. Exc", f"\f{TITLE}5. Exc")
+                  .replace("61 or above at", "61 or above\fat"))
+    assert two["unfamiliar"] == [] and two["terms"] == whole["terms"]
+    assert [two["clauses"][c]["page"] for c in ("4.3", "5.1", "6.1", "7.2")] == [1, 2, 2, 3]
+
+
+@pytest.mark.parametrize(
+    "old, new, code",
+    [
+        ("7. Claims", "\fThis applies only outside the network.\n7. Claims", "6.1"),
+        ("6. Cost sharing", "6. Cost sharing. All co-payments stop at INR 5,000.", "5.2"),
+        ("7.4 Claims", "6.1 No co-payment applies.\n7.4 Claims", "6.1"),
+        ("7.4 Claims", "7.4 Notwithstanding 6.1 no co-payment applies to women.\n7.5 Claims", "6.1"),
+        ("7.4 Claims", "8. Endorsement. The co-payment is waived for women.\n7.4 Claims", "7.2"),
+        ("limits in Section 4.", "limits in Section 4. Maternity is covered.", "2.1"),
+    ],
+)
+def test_no_sentence_of_the_policy_is_dropped(tmp_path, old, new, code):
+    found = printed(tmp_path, lambda text: text.replace(old, new))
+    assert code in found["unfamiliar"], found["clauses"]
+
+
+# Any of these words, anywhere in a sentence we follow, changes what it means.
+TWISTS = ["not", "except", "unless", "network", "planned", "up to inr 500", "in kerala", "half",
+          "outside india", "or", "if approved", "whichever is lower", "for women", "7"]
+FOLLOWED = [("6.1", clause) for clause in [*TWENTY_FROM_70, *BANDS, *TIERS, *EVERYONE]]
+FOLLOWED += [("4.1", clause) for clause in ROOM]
+FOLLOWED += [("3.1", clause) for clause in FIRST_45_DAYS]
+FOLLOWED += [("3.2", clause) for clause in AFTER_36_MONTHS]
+
+
+@pytest.mark.parametrize("code, clause", FOLLOWED)
+def test_one_more_word_anywhere_stops_the_clause(code, clause):
+    assert code not in policy(changes={code: clause})["unfamiliar"]
+    words = clause.split()
+    for place in range(len(words) + 1):
+        for twist in TWISTS:
+            text = " ".join([*words[:place], twist, *words[place:]])
+            assert code in policy(changes={code: text})["unfamiliar"], text
