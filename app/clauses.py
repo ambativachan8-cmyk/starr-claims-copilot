@@ -3,8 +3,9 @@
 1. It reads every limit out of the policy wording and quotes the words it relied on. Code
    drops a quote that is not in the PDF, then compares the number with the rule in use.
 2. When a bill line matches no rule, it picks the policy treatment from a fixed list. Then a
-   second question asks which item printed in the clause the expense is. When both answers
-   lead to the same treatment, a small line is settled. Any other goes to an officer.
+   second question asks which item printed in the clause the expense is, and a third whether
+   the two really are the same. When all answers lead to the same treatment, a small line is
+   settled. Any other goes to an officer.
 3. A hosted model also says which waiting-period and exclusion clauses the treatment falls
    under, because "TKR" is a knee replacement whatever our word list knows. It must quote
    the policy and the hospital record. When it disagrees with the rules an officer decides.
@@ -54,17 +55,24 @@ TREATMENT_EXAMPLES = [
 ITEM_GUIDE = (
     "An insurance policy names some hospital expenses. You get those names and one line of a "
     "hospital bill. Reply with the one name that means the same thing as the line, or that "
-    "the line is plainly one kind of. Copy the name exactly. Something used in the same "
-    "place, for a similar purpose or with a similar sound is a different thing. Then reply "
-    "none. Reply none too when you are not sure."
+    "the line is plainly one kind of. Copy the name exactly. Reply none when no name fits or "
+    "when you are not sure."
 )
 # Invented names, so that no example answers a question about a Starr policy.
 ITEM_EXAMPLES = [
     ("Names: parking fees; laundry; dental fillings\nBill line: Washing of clothes", "laundry"),
-    ("Names: parking fees; laundry; dental fillings\nBill line: Scooter stand", "parking fees"),
-    ("Names: parking fees; laundry; dental fillings\nBill line: Taxi fare", "none"),
-    ("Names: parking fees; laundry; dental fillings\nBill line: Wardrobe hire", "none"),
-    ("Names: parking fees; laundry; dental fillings\nBill line: Mouth guard", "none"),
+]
+# Offered a list, a model likes to pick something. Asked about one pair, it says no.
+SAME_GUIDE = (
+    "A bill line and an expense named in an insurance policy. Reply yes only if the line is "
+    "that very expense, or an ordinary example of it that nobody would dispute. Reply no if "
+    "the two are only used together, serve a similar purpose or sound alike."
+)
+SAME_EXAMPLES = [
+    ("Bill line: Washing of clothes\nPolicy: laundry", "yes"),
+    ("Bill line: Scooter stand\nPolicy: parking fees", "yes"),
+    ("Bill line: Taxi fare\nPolicy: parking fees", "no"),
+    ("Bill line: Wardrobe hire\nPolicy: laundry", "no"),
 ]
 # The names clause 4.2 prints, and what the rules do with each.
 SHARED_NAMES = {
@@ -416,9 +424,13 @@ def printed_item(label, policy):
     question = f"Names: {'; '.join(names)}\nBill line: {label}"
     try:
         name = ask(ITEM_GUIDE, ITEM_EXAMPLES, question, dict(enum=[*names, "none"]))
+        if name not in names:
+            return None
+        pair = f"Bill line: {label}\nPolicy: {name}"
+        same = ask(SAME_GUIDE, SAME_EXAMPLES, pair, dict(enum=["yes", "no"]))
     except ValueError:
         return None
-    return (name, names[name]) if name in names else None
+    return (name, names[name]) if same == "yes" else None
 
 
 def interpret_unknown(bundle, policy):

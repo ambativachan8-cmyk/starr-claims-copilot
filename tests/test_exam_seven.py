@@ -145,31 +145,33 @@ def judge(monkeypatch, *answers, bill=BILL, model="hosted"):
     return result, [i for i in trace["issues"] if "clause suggested" in i], trace, asked
 
 
-def test_two_answers_that_agree_settle_a_small_line(monkeypatch):
-    result, doubt, trace, asked = judge(monkeypatch, "covered", "consumables")
+def test_answers_that_agree_settle_a_small_line(monkeypatch):
+    result, doubt, trace, asked = judge(monkeypatch, "covered", "consumables", "yes")
     assert not doubt and result["payable_amount"] == 36000  # 10% co-pay at 61
     assert "“consumables”" in trace["lines"][-1]["reason"]
-    result, doubt, trace, _ = judge(monkeypatch, "excluded", "toiletries")
+    result, doubt, trace, _ = judge(monkeypatch, "excluded", "toiletries", "yes")
     assert not doubt and result["payable_amount"] == 35100
     assert trace["lines"][-1]["codes"] == ["5.1"]
 
 
-@pytest.mark.parametrize("second", ["none", "toiletries"])
-def test_a_second_answer_that_does_not_agree_needs_an_officer(monkeypatch, second):
-    result, doubt, *_ = judge(monkeypatch, "covered", second)
+@pytest.mark.parametrize(
+    "others", [["none"], ["toiletries", "yes"], ["consumables", "no"]]
+)
+def test_an_answer_that_does_not_agree_needs_an_officer(monkeypatch, others):
+    result, doubt, *_ = judge(monkeypatch, "covered", *others)
     assert doubt and result["decision"] == "query"
 
 
 def test_a_large_line_or_a_room_needs_an_officer_whatever_the_model_says(monkeypatch):
     large = BILL.replace("Spill cloth 1,000", "Spill cloth 3,000").replace("40,000", "42,000")
-    result, doubt, *_ = judge(monkeypatch, "covered", "consumables", bill=large)
+    result, doubt, *_ = judge(monkeypatch, "covered", "consumables", "yes", bill=large)
     assert doubt and result["decision"] == "query"
     result, doubt, _, asked = judge(monkeypatch, "room")
     assert doubt and len(asked) == 1
 
 
 def test_only_names_printed_in_this_policy_are_offered(monkeypatch):
-    *_, asked = judge(monkeypatch, "covered", "consumables")
+    *_, asked = judge(monkeypatch, "covered", "consumables", "yes")
     names = asked[1].split("\n")[0].removeprefix("Names: ").split("; ")
     text = " ".join(clause["text"] for clause in policy()["clauses"].values() if "text" in clause)
     assert "toiletries" in names and all(name.lower() in text.lower() for name in names)
