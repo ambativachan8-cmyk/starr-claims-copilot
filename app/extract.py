@@ -91,6 +91,8 @@ REPAIRED = "Confirm the amount corrected to make the bill add up"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
 PAISE = "Fractional line requires paise review"
 REDUCED = "Check advance or discount on the bill. The amount shown does not subtract it"
+# "Day 3 - Friday, 27-Nov-2026" heads the rows of one day. Its year is no amount.
+DAY_HEADING = r"\W*day\s?\d{1,2}\W+(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W+)?\d{1,2}[-/. ]\w{2,9}[-/. ]\d{2,4}\W*"
 CONTINUED = r"\bcont(?:d|inued)?\b\W*(?:on|to|from)\W+(?:page|sheet|next)\b"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
@@ -356,6 +358,7 @@ def parse(rows, page):
             rows_read = [(line["label"], line["amount"]) for line in doc["lines"]]
             total = Decimal(str(doc["total"]["amount"]))
             doc["lines"] = doc["lines"][: charged_rows(rows_read, total)]
+        clear_stray_paise(doc)
         prove_table(doc)
         drop_group_heads(doc)
         accept_exact_sum(doc)
@@ -395,6 +398,16 @@ def drop_group_heads(doc):
             return
     if not owed:
         doc["lines"] = items
+
+
+def clear_stray_paise(doc):
+    """A dotted zero reads as an eight, so "2,400.00" became 2,400.08. When .08 is the only
+    fraction on the whole bill, it is ink. A real bill with paise shows other fractions too."""
+    money = [*doc["lines"], *([doc["total"]] if "total" in doc else [])]
+    if {round(item["amount"] % 1, 2) for item in money} == {0, 0.08}:
+        for item in money:
+            item["amount"] = float(int(item["amount"]))
+        doc["issues"] = [issue for issue in doc["issues"] if issue != PAISE]
 
 
 def accept_exact_sum(doc):
@@ -663,7 +676,7 @@ def read_bill_row(doc, text, source, in_table):
         re.I,
     ):
         return True
-    if re.search(f"{PAGE_OF}|{CONTINUED}", text, re.I):
+    if re.search(f"{PAGE_OF}|{CONTINUED}", text, re.I) or re.fullmatch(DAY_HEADING, text, re.I):
         return in_table
     if QUANTITY_UNDER.match(text):
         return quantity_under(doc, text, source)

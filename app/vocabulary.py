@@ -56,7 +56,10 @@ REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
 DEDUCTION = rf"advance|\bless\b|deposit|refund|\breturn(?:s|ed)?\b|{REDUCTION}"
 # "Private room 3 days" prints the length of the stay but no daily rate.
 STAY_DAYS = r"(?<![\d.])([1-9]\d?)\s*(?:days?|nights?)\b"
-SUBTOTAL = r"taxable|value of supply|carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
+SUBTOTAL = (
+    r"taxable|value of supply|carried (?:forward|over|to)|brought forward|sub\s?-?total|\bc/f\b"
+    r"|\bb/f\b|total for (?:the )?day|\bday(?:'s)? total|department(?:al)? total"
+)
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
 

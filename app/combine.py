@@ -10,7 +10,13 @@ from dateutil.relativedelta import relativedelta
 
 from app.extract import PAISE, UNREADABLE, adds_up_exactly, line_sum, mismatch, normalize
 from app.readings import amounts, confidence, name_confidence
-from app.vocabulary import INSTITUTION
+from app.vocabulary import INSTITUTION, expense
+
+
+NO_OPERATION = r"\W*(?:medical|conservative) (?:management|treatment|care)\W*"
+# The title of a running bill, not "Less: already paid against interim bill INT/2290".
+INTERIM = r"^(?!.*\b(?:less|paid|against|includ\w+)\b).*\b(?:interim|running|provisional) (?:hospital |ipd? )?bill\b"
+NO_SUCH_DAY = r"\b(?:3[01][-/. ]+feb|31[-/. ]+(?:apr|jun|sep|nov))[a-z]*[-/., ]+20\d\d"
 
 
 def lookalike(serial):
@@ -31,6 +37,52 @@ def same_rows(first, second):
     ours, theirs = (Counter(line["amount"] for line in b["lines"]) for b in (first, second))
     shared = (ours & theirs).total()
     return ours.total() == theirs.total() and shared * 2 >= ours.total()
+
+
+def page_text(doc):
+    return " ".join(row["text"] for row in doc["rows"])
+
+
+def drop_interim(bills, notes):
+    """A hospital may send the running bill and then the final one, which charges it all again.
+    Leave the first out when the papers say so and its money is inside the final bill, kind by
+    kind. Otherwise an officer decides, because adding the two may pay for the same days twice."""
+    interim = [key for key, bill in bills.items() if bill["interim"]]
+    others = [bill for bill in bills.values() if not bill["interim"]]
+    if not interim or len(bills) == 1:
+        return []
+    for key in interim:
+        early, inside = by_expense(bills[key]), []
+        for final in others:
+            told = re.search("interim|running bill", final["text"], re.I)
+            told = told or re.search("final bill", bills[key]["text"], re.I)
+            whole = by_expense(final)
+            if told and early and all(whole[kind] >= early[kind] for kind in early):
+                inside.append(final)
+        if len(inside) != 1:
+            return ["Check whether the final bill already contains the interim bill"]
+        bills[key].update(lines=[], room=None, issues=[], contained=True)
+        notes.append(f"The interim bill on page {bills[key]['first'] + 1} is inside the final bill")
+    return []
+
+
+def by_expense(bill):
+    money = Counter()
+    for line in bill["lines"]:
+        money[expense(line["label"])] += line["amount"]
+    return money
+
+
+def no_such_day(docs):
+    """Where the papers print a day that no calendar has, such as 31 Nov 2026. One print may be
+    our misreading, so it must appear twice."""
+    found = [
+        dict(value=match[0], page=doc["page"], row=index)
+        for doc in docs
+        for index, row in enumerate(doc["rows"])
+        for match in re.finditer(NO_SUCH_DAY, row["text"], re.I)
+    ]
+    return found if len(found) > 1 else []
 
 
 def join_bills(docs):
@@ -77,6 +129,8 @@ def join_bills(docs):
                 room=doc.get("room"),
                 given_back=doc.get("given_back", 0),
                 issues=list(doc["issues"]),
+                text=page_text(doc),
+                interim=any(re.search(INTERIM, row["text"], re.I) for row in doc["rows"][:8]),
             )
         elif amounts(doc) in bill["pages"]:
             doc["copy_of"] = bill["first"]
@@ -87,6 +141,7 @@ def join_bills(docs):
         ):
             bill["pages"].append(amounts(doc))
             bill["lines"] += doc["lines"]
+            bill["text"] += page_text(doc)
             bill["issues"] += doc["issues"]
             bill["given_back"] += doc.get("given_back", 0)
             if doc.get("total") and not doc["total"].get("carried"):
@@ -204,12 +259,15 @@ def combine(docs, member, prior_bills):
     """Merge all pages of one claim into fields, bill lines, fraud flags and open issues."""
     flags, notes = set(), []
     bills, issues = join_bills(docs)
+    issues += drop_interim(bills, notes)
     claimed = {lookalike(key): key for key in prior_bills}
     for key, bill in bills.items():
         issues.extend(bill["issues"])
         if first := claimed.get(lookalike(key)):
             flags.add("duplicate_bill")
             notes.append(f"Invoice already claimed under {prior_bills[first]}")
+        if bill.get("contained"):
+            continue
         if not bill["total"] or bill["total"].get("carried") or not bill["lines"]:
             issues.append("Incomplete invoice")
         elif mismatch(bill):
@@ -247,6 +305,8 @@ def combine(docs, member, prior_bills):
             "diagnosis",
             "procedure",
         ) and all(i.get("unseen") for i in items if normalize(i["value"]) == winner):
+            if key == "procedure" and re.fullmatch(NO_OPERATION, chosen[key]["value"], re.I):
+                continue  # No clause turns on it.
             # Only the vision model could read it, for example in handwriting.
             issues.append(f"Confirm the {key.replace('_', ' ')} on the page")
     fields = {
@@ -260,8 +320,11 @@ def combine(docs, member, prior_bills):
     fields["total_billed"] = float(line_sum(dict(lines=lines))) if lines else None
 
     admission = fields["admission_date"]
-    if "Invalid calendar date" in issues:
+    never = no_such_day(docs)
+    if never or "Invalid calendar date" in issues:
         flags.add("impossible_dates")
+    if never and admission and not fields["discharge_date"]:
+        repair_discharge(fields, chosen, notes, [], never, bills, "a day that does not exist")
     discharges = observations.get("discharge_date", [])
     if admission and discharges:
         possible = [i for i in discharges if i["value"] >= admission]
@@ -320,7 +383,9 @@ def combine(docs, member, prior_bills):
     )
 
 
-def repair_discharge(fields, chosen, notes, possible, impossible, bills):
+def repair_discharge(
+    fields, chosen, notes, possible, impossible, bills, wrong="before admission"
+):
     """Report the date the evidence supports. The flag stays and the officer sees why."""
     printed = impossible[0]["value"]
     stays = [bill["room"] for bill in bills.values() if "days" in (bill["room"] or {})]
@@ -339,6 +404,6 @@ def repair_discharge(fields, chosen, notes, possible, impossible, bills):
         return
     fields["discharge_date"] = chosen["discharge_date"]["value"]
     notes.append(
-        f"Page {impossible[0]['page'] + 1} prints discharge {printed}, before admission; "
+        f"Page {impossible[0]['page'] + 1} prints discharge {printed}, {wrong}; "
         f"{reason} {fields['discharge_date']}"
     )
