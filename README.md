@@ -37,7 +37,7 @@ python -m venv .venv
 
 Set environment values from [.env.example](.env.example) before starting. Use private environment injection on synced machines. Use the organizer's SOAP_USER and SOAP_PASSWORD for sandbox lookups. Missing membership or policy wording sends the proposal to review. Put Tesseract on PATH, at the standard Windows installation path, or set TESSERACT to the executable.
 
-**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
+**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. EVALUATOR_PASSWORD adds the login `evaluator`, which reaches only synthetic trial claims. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
 
 For this Windows workspace, `.\.venv\Scripts\python -m scripts.local` runs a separate loopback-only configuration. It reads sandbox access from the pack README into process memory, sets local storage under %LOCALAPPDATA%/StarrReview, permits only the local fixture server in addition to normal HTTPS, and disables all decision pushes. Run one server at a time. The model is a separate process.
 
@@ -75,7 +75,7 @@ Any server that speaks the OpenAI chat format can replace the local model. Use o
 
 A hosted model also checks which [waiting-period or exclusion clause](ARCHITECTURE.md#which-clause-does-this-treatment-fall-under) a treatment falls under. If it cannot be reached, a claim inside the 24-month wait that the rules would pay goes to an officer. The rules' own word list can still reject.
 
-It also lets officers ask a claim free-form questions. An answer appears only when it names its evidence and every number in it is printed there.
+It also lets officers ask a claim free-form questions. An answer appears only when it names its evidence and every number in it is printed there. An answer about the decision or the payment must rest on what the rules worked out, not on what a page claims.
 
 ## Exercise the contract
 

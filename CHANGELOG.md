@@ -169,6 +169,31 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Return to the decision after saving it. The page had jumped to the top.
 - `python -m scripts.demo` opens a desk with invented claims, for anyone without the claims pack.
 
+**More wrong payments, found by hand and with random claims.** All were reproduced before they were fixed.
+
+- A birthday or a policy start on 29 February moved an age or a waiting period by one day.
+- More room days than the stay were paid when the rent was within the limit, with one room or with two.
+- "Fracture in 2010" in the history waived the 30-day wait for a new illness.
+- The cataract cap was applied to pneumonia because a cataract was also noted.
+- The rest of a policy clause that ran on to the next page was ignored. So was a deductible printed in section 7.
+- Follow plain rewordings of the known clauses, such as "aged seventy or above", "20 per cent", age bands and one co-pay for each age group. Any added condition still goes to an officer.
+- Check the payment rules against a second, simpler calculator on 700 made-up claims in every test run.
+
+**Handwriting**
+
+- Copy a handwritten page beside a chart of Hindi digits, then fill the form from the copy. The model had read many a Hindi 1 as a 9.
+- Show the officer the rows of a handwritten bill that does not add up. The desk had shown nothing.
+- Stop calling a handwritten bill forged because of stray marks that OCR took for amounts.
+
+**The service**
+
+- Add an optional login for an evaluator, which reaches only synthetic trial claims.
+- Fix two workers taking one claim, a late worker overwriting a newer answer, and a hanging core blocking the queue.
+- Flag a copy that an officer paid while the first claim was still being read. Do not blame a failed claim that is sent again with new links.
+- Send a claim to an officer when the core record is incomplete. It had failed.
+- Refuse chat questions about another claim, and never repeat a decision that is only printed on a page.
+- Say in words what the core holds, and fold its raw reply away.
+
 ## M7 · Pending
 
 The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 16:28 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
