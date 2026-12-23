@@ -92,7 +92,8 @@ def earlier_invoices(session, job):
     """Invoice numbers seen in other claims, with the claim that was received first. A claim
     sent again keeps its own invoices, and officers' practice uploads stay out of graded runs."""
     owners = {}
-    received_earlier = (EvalJob.channel == "history") & (job.channel != "history") | (
+    sees_history = job.channel not in ("history", "trial")
+    received_earlier = (EvalJob.channel == "history") & sees_history | (
         (EvalJob.channel == job.channel)
         # An officer may already have paid a claim that was received after this one.
         & ((EvalJob.created_at < job.created_at) | PAID)

@@ -28,6 +28,9 @@ def enqueue(claim_id, policy_number, network, files, channel="eval"):
     """The same request reuses one job. New code, a new policy wording, a failure or an
     answer given while the core was unavailable runs again."""
     upload = channel != "eval"
+    if channel == "trial":
+        # The core knows a claim by its ID, so a trial must never carry a real one.
+        claim_id = ("TRIAL-" + claim_id.removeprefix("TRIAL-"))[:64]
     references = (
         [hashlib.sha256(data).hexdigest() for data in files] if upload else files
     )

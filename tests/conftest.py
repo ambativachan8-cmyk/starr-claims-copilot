@@ -31,6 +31,7 @@ os.environ.update(
     PUBLIC_BASE_URL="",
     OFFICER_PASSWORD="",
     OFFICERS="",
+    EVALUATOR_PASSWORD="",
     LOCAL_FIXTURES="",
 )
 

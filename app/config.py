@@ -25,6 +25,11 @@ OFFICERS = dict(
 )
 if OFFICER_PASSWORD:
     OFFICERS["officer"] = OFFICER_PASSWORD
+# A reviewer's login. This name only ever reaches its own trial claims, never an officer's.
+EVALUATOR = "evaluator"
+EVALUATOR_PASSWORD = os.getenv("EVALUATOR_PASSWORD", "")
+if EVALUATOR_PASSWORD:
+    OFFICERS[EVALUATOR] = EVALUATOR_PASSWORD
 SOAP_WRITES = os.getenv("SOAP_WRITES", "false").lower() == "true"
 # A public desk must not let visitors fill the client's core with test decisions.
 SOAP_WRITE_LIMIT = int(os.getenv("SOAP_WRITE_LIMIT") or "25")

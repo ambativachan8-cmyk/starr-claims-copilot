@@ -17,6 +17,7 @@ services:
       SOAP_PASSWORD: ${SOAP_PASSWORD:?Supply the sandbox password}
       OFFICER_PASSWORD: ${OFFICER_PASSWORD:?Set a desk password}
       OFFICERS: ${OFFICERS:-}
+      EVALUATOR_PASSWORD: ${EVALUATOR_PASSWORD:-}
       EVAL_HOOK_ENABLED: ${EVAL_HOOK_ENABLED:-false}
       SOAP_WRITES: ${SOAP_WRITES:-false}
       SOAP_WRITE_LIMIT: ${SOAP_WRITE_LIMIT:-25}

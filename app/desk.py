@@ -45,7 +45,10 @@ templates.env.filters["india"] = lambda at: (
 )
 templates.env.globals.update(
     channels=dict(
-        eval="Received by API", desk="Uploaded here", history="Earlier claim"
+        eval="Received by API",
+        desk="Uploaded here",
+        history="Earlier claim",
+        trial="Evaluator's trial claim",
     ),
     stages=dict(
         ingest="Reading pages",
@@ -120,8 +123,19 @@ def officer(request: Request, credentials=Depends(security)):
 router = APIRouter(dependencies=[Depends(officer)])
 
 
-def get_job(session, key):
-    job = session.get(EvalJob, key)
+def is_evaluator(request):
+    return request.state.officer == config.EVALUATOR
+
+
+def own_side(request):
+    """A wall down the middle of the desk. The evaluator sees trial claims and nothing else,
+    and those stay out of the officers' queue. Every query for a claim goes through here."""
+    trial = EvalJob.channel == "trial"
+    return trial if is_evaluator(request) else ~trial
+
+
+def get_job(session, request, key):
+    job = session.scalar(select(EvalJob).where(EvalJob.id == key, own_side(request)))
     if not job:
         raise HTTPException(404, "Unknown review")
     return job
@@ -131,7 +145,10 @@ def get_job(session, key):
 def queue(request: Request):
     with SessionFactory() as session:
         jobs = session.scalars(
-            select(EvalJob).order_by(EvalJob.created_at.desc()).limit(150)
+            select(EvalJob)
+            .where(own_side(request))
+            .order_by(EvalJob.created_at.desc())
+            .limit(150)
         ).all()
     times = [
         (
@@ -146,6 +163,7 @@ def queue(request: Request):
         "queue.html",
         dict(
             jobs=jobs,
+            evaluator=is_evaluator(request),
             refresh=any(j.status in ("queued", "processing") for j in jobs),
             median=round(statistics.median(times) / 60, 1) if times else None,
             waiting=[
@@ -162,8 +180,13 @@ def queue(request: Request):
     )
 
 
+# The evaluator's login may become widely known, and files stay on the disk.
+TRIAL_LIMIT = 200
+
+
 @router.post("/upload")
 def upload(
+    request: Request,
     claim: Identifier = Form(),
     policy: Identifier = Form(),
     network: bool = Form(False),
@@ -171,13 +194,19 @@ def upload(
 ):
     if not 1 <= len(files) <= 50 or sum(f.size or 0 for f in files) > MAX_BATCH:
         raise HTTPException(413, "Select up to 50 files, 64 MiB combined")
+    if is_evaluator(request):
+        with SessionFactory() as session:
+            trials = select(func.count(EvalJob.id)).where(own_side(request))
+            if session.scalar(trials) >= TRIAL_LIMIT:
+                raise HTTPException(409, "The evaluator desk is full")
     data = []
     for file in files:
         blob = file.file.read(MAX_FILE + 1)
         if not 0 < len(blob) <= MAX_FILE:
             raise HTTPException(413, "Select nonempty files under 12 MiB")
         data.append(blob)
-    key = enqueue(claim, policy, network, data, channel="desk")
+    channel = "trial" if is_evaluator(request) else "desk"
+    key = enqueue(claim, policy, network, data, channel)
     return RedirectResponse(f"/review/{key}", 303)
 
 
@@ -254,7 +283,7 @@ def open_query(job):
 
 def detail(request, key, question=""):
     with SessionFactory() as session:
-        job = get_job(session, key)
+        job = get_job(session, request, key)
         events = session.scalars(
             select(Event).where(Event.job == key).order_by(Event.id)
         ).all()
@@ -266,7 +295,11 @@ def detail(request, key, question=""):
             named
             and session.scalars(
                 select(EvalJob)
-                .where(EvalJob.claim_id == named[1], EvalJob.status == "ready")
+                .where(
+                    EvalJob.claim_id == named[1],
+                    EvalJob.status == "ready",
+                    own_side(request),
+                )
                 .order_by(EvalJob.created_at)
             ).first()
         )
@@ -304,9 +337,9 @@ def ask(request: Request, key: str, question: str = Form(min_length=1, max_lengt
 
 
 @router.get("/review/{key}/page/{page}")
-def page_image(key: str, page: int, row: int = -1):
+def page_image(request: Request, key: str, page: int, row: int = -1):
     with SessionFactory() as session:
-        job = get_job(session, key)
+        job = get_job(session, request, key)
         if not job.trace or not 0 <= page < len(job.trace["docs"]):
             raise HTTPException(404)
         doc = job.trace["docs"][page]
@@ -336,7 +369,7 @@ def action(
     replaces: str = Form(""),
 ):
     with SessionFactory.begin() as session:
-        job = get_job(session, key)
+        job = get_job(session, request, key)
         earlier = job.action
         # The form names the query it answers, so a stale page or second click cannot.
         answers = open_query(job) and replaces == earlier["request_id"]
@@ -403,7 +436,7 @@ def action(
 @router.post("/review/{key}/sync")
 def sync(request: Request, key: str):
     with SessionFactory.begin() as session:
-        job = get_job(session, key)
+        job = get_job(session, request, key)
         if (
             not config.SOAP_WRITES
             or job.channel == "eval"

@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <div class="top"><h1>Review queue</h1><button id="new">＋ New claim</button></div>
+{% if evaluator %}<p class="note">Evaluator desk. It holds synthetic trial claims only, and officers' claims cannot be opened from here. Never upload real patient data.</p>{% endif %}
 <dialog><form method="post" action="/upload" enctype="multipart/form-data"><h2>New claim</h2>
 <label>Claim ID<input name="claim" required maxlength="64"></label><label>Policy number<input name="policy" required maxlength="64"></label>
 <label>Documents<input type="file" name="files" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple required></label><small>Up to 50 pages · 12 MiB per file · 64 MiB total</small>
