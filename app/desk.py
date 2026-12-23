@@ -276,6 +276,30 @@ def answer(job, question):
     return dict(text=NO_EVIDENCE)
 
 
+# "Why was nursing reduced, and did the patient have surgery?" is two questions.
+NEXT_QUESTION = re.compile(
+    r"\?\s+(?=\w)|[,;]?\s+and\s+(?=(?:why|what|when|where|who|which|how|is|are|was|were|did|does|has)\b)",
+    re.I,
+)
+
+
+def answer_each(job, question):
+    """Without the model, answer each question by itself, so none is left out in silence."""
+    parts = NEXT_QUESTION.split(question)
+    # In "What was nursing and why was it cut?" the second part needs the first.
+    leaning = re.search(r"\b(?:it|its|that|this|they|them|those|these)\b", question, re.I)
+    if len(parts) == 1 or leaning:
+        return answer(job, question)
+    replies = [answer(job, part) for part in parts]
+    sources, quotes = [], []
+    for number, reply in enumerate(replies, 1):
+        found = [reply["source"]] if "source" in reply else reply.get("sources", [])
+        sources += [dict(source, text=f"Open {number}") for source in found]
+        quotes += reply.get("quotes", [])
+    text = " ".join(f"{number}. {reply['text']}" for number, reply in enumerate(replies, 1))
+    return dict(text=text, sources=sources, quotes=quotes)
+
+
 def reply_to(job, question):
     """Chat sees one claim. "Why was the other one rejected?" must not be answered with this
     proposal, so a claim or policy number that is not printed in this claim is refused."""
@@ -285,7 +309,7 @@ def reply_to(job, question):
     named = [re.sub(r"[^a-z0-9]", "", name.removeprefix("claim ")) for name in named]
     if any(name not in known for name in named):
         return dict(text=f"I can only answer about {job.claim_id}. Open the other claim to ask")
-    return chat.grounded(job.trace, job.result, question) or answer(job, question)
+    return chat.grounded(job.trace, job.result, question) or answer_each(job, question)
 
 
 def open_query(job):

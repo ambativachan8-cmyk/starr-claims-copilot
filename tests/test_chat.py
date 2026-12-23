@@ -193,6 +193,18 @@ def test_the_desk_answers_what_it_knows_and_nothing_else(claim, monkeypatch, que
     assert expected in desk.reply_to(job_of(claim), question)["text"]
 
 
+def test_the_second_question_is_never_left_out_in_silence(claim, monkeypatch):
+    monkeypatch.setattr(config, "LLM_ENABLED", False)
+    both = "Why was the nursing reduced, and did the patient have a cataract operation?"
+    reply = desk.reply_to(job_of(claim), both)
+    assert reply["text"].startswith("1. Nursing")
+    assert reply["text"].endswith("2. " + desk.NO_EVIDENCE)
+    assert [source["text"] for source in reply["sources"]] == ["Open 1"]
+    # A second part that leans on the first stays with it.
+    one = desk.reply_to(job_of(claim), "What was the nursing charge and why was it reduced?")
+    assert "Nursing" in one["text"] and "1." not in one["text"]
+
+
 def test_the_last_page_of_a_long_claim_can_be_asked_about(claim, monkeypatch):
     monkeypatch.setattr(config, "LLM_ENABLED", False)
     trace, result = claim
