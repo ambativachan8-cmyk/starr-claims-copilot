@@ -1,7 +1,7 @@
 """Rules for inpatient claims. Round individual room adjustments, then allocate the net in rupees."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction as F
 
 from dateutil.relativedelta import relativedelta
@@ -29,6 +29,8 @@ from app.vocabulary import (
 # business choice. Confirm it with the client, then change this one number.
 MINOR_EXCLUSIONS = F(5, 100)
 LIMITS = {"4.3": "cataract cap", "1.3": "sum insured", "6.1": "co-pay"}
+# A hernia repair in a patient who also has a cataract is not a cataract claim.
+EYE_SURGERY = rf"{CATARACT}|\biol\b|\blens\b|\beyes?\b|ocular"
 DENIALS = {
     "3.1": "Illness within {illness_days} days of cover starting on {start}",
     "3.2": "This treatment is covered only {listed_months} months after {start}",
@@ -36,12 +38,21 @@ DENIALS = {
 }
 
 
+def anniversary(day, **later):
+    """The same date some months or years later. 29 February comes round on 1 March in a
+    year without one, so nobody turns 61, and no wait ends, a day early."""
+    then = day + relativedelta(**later)
+    return then if then.day == day.day else then + timedelta(days=1)
+
+
 def eligibility(fields, clinical, member, terms, narrative=""):
     """Return the clause that denies the whole claim, if any, and age at admission."""
     if not member or not fields["admission_date"]:
         return None, None
     at = date.fromisoformat(fields["admission_date"])
-    age = relativedelta(at, date.fromisoformat(member["DateOfBirth"])).years
+    born = date.fromisoformat(member["DateOfBirth"])
+    age = at.year - born.year
+    age -= at < anniversary(born, years=age)
     if not fields["diagnosis"]:
         return None, age  # the co-pay still applies
     start = date.fromisoformat(member["FirstPolicyStartDate"])
@@ -61,7 +72,7 @@ def eligibility(fields, clinical, member, terms, narrative=""):
 def wait_ends(member, terms):
     """The day from which the treatments listed in clause 3.2 are covered."""
     start = date.fromisoformat(member["FirstPolicyStartDate"])
-    return start + relativedelta(months=terms.get("listed_months", 0))
+    return anniversary(start, months=terms.get("listed_months", 0))
 
 
 def second_opinion(care, denied, fields, clinical, member, terms):
@@ -127,11 +138,27 @@ def mentioned_wait(fields, clinical, member, terms, narrative):
     )
 
 
+def odd_days(days, nights, cut):
+    """More room days than nights pays for days not stayed. One extra is normal, because
+    hospitals may count the first and the last day. Fewer days make the daily rate look
+    high, which matters only when the rate is cut."""
+    if nights is None or nights < 0:
+        return None  # already an issue or a flag
+    if days > nights + 1 or cut and days < nights:
+        return f"Check the room days: {days} billed for a stay of {nights} nights"
+
+
 def room_ratio(bundle, daily, icu_daily):
     """Return (daily limit, share of linked fees payable, what to verify)."""
     rents = [line for line in bundle["lines"] if expense(line["label"]) == "room"]
     if not rents:
         return daily, F(1), None
+    fields = bundle["fields"]
+    if not (fields["admission_date"] and fields["discharge_date"]):
+        nights = None
+    else:
+        out = date.fromisoformat(fields["discharge_date"])
+        nights = (out - date.fromisoformat(fields["admission_date"])).days
     for line in rents:
         printed = re.search(STAY_DAYS, line["label"], re.I)
         if "rate" not in line and printed:
@@ -142,15 +169,15 @@ def room_ratio(bundle, daily, icu_daily):
         if "rate" in l
     }
     if all("rate" in line for line in rents):
+        days = sum(round(line["amount"] / line["rate"]) for line in rents)
         # Several stays are fine while each is within its own limit. Otherwise it is
         # unclear which cut the linked fees take, so an officer decides below.
         if all(rate <= (icu_daily if icu else daily) for icu, rate in stays):
-            return icu_daily if all(icu for icu, _ in stays) else daily, F(1), None
+            limit = icu_daily if all(icu for icu, _ in stays) else daily
+            return limit, F(1), odd_days(days, nights, False) if len(stays) == 1 else None
         if len(stays) == 1 and len(bundle["rooms"]) == 1:
             # A day-wise bill repeats the same room on every date.
-            total = sum(F(str(line["amount"])) for line in rents)
-            rate = rents[0]["rate"]
-            bundle["rooms"][0].update(rate=rate, days=int(total / F(str(rate))))
+            bundle["rooms"][0].update(rate=rents[0]["rate"], days=days)
     wards = {bool(re.search(ICU, l["label"], re.I)) for l in rents}
     # Two rooms without rates would be averaged, which could hide one above the limit.
     # OCR spells one name in several ways, so equal amounts are the same room.
@@ -159,23 +186,26 @@ def room_ratio(bundle, daily, icu_daily):
     mixed = len(names) > 1 and min(billed) < max(billed) > daily
     if len(bundle["rooms"]) != 1 or len(wards) > 1 or len(stays) > 1 or mixed:
         return daily, F(1), "Verify room details or multiple stays"
-    room = bundle["rooms"][0]
+    room, warning = bundle["rooms"][0], None
     rent = sum(F(str(line["amount"])) for line in rents)
     if room["icu"]:
         daily = icu_daily
     if "rate" not in room:
         # The bill gives no daily rate. Derive it from the length of stay.
-        fields = bundle["fields"]
-        if not (fields["admission_date"] and fields["discharge_date"]):
+        if nights is None:
             return daily, F(1), "Verify room rate × days"
-        stay = date.fromisoformat(fields["discharge_date"]) - date.fromisoformat(
-            fields["admission_date"]
-        )
-        room["days"] = max(stay.days, 1)
+        room["days"] = max(nights, 1)
         room["rate"] = float(rent / room["days"])
+        if rent % room["days"] or len(rents) not in (1, room["days"]):
+            # Three rows for two nights may be three days, at a lower rate than this.
+            warning = "Verify room rate × days"
     rate = F(str(room["rate"]))
-    warning = None if rate * room["days"] == rent else "Verify room rate × days"
-    return daily, min(F(1), daily / rate) if rate else F(1), warning
+    if abs(rate * room["days"] - rent) <= F(room["days"], 200):
+        rate = rent / room["days"]  # the printed rate was rounded to paise
+    else:
+        warning = "Verify room rate × days"
+    ratio = min(F(1), daily / rate) if rate else F(1)
+    return daily, ratio, warning or odd_days(room["days"], nights, ratio < 1)
 
 
 def unfamiliar_clauses(policy, denied, has_room, room_cut, cataract):
@@ -229,6 +259,10 @@ def adjudicate(bundle, member, policy, reading=None):
             f"Check the {terms['listed_months']}-month condition mentioned in the "
             "discharge summary"
         )
+    present = [row for row in narrative.split("·") if not re.search(PAST, row, re.I)]
+    early, _ = eligibility(fields, clinical, member, terms, " · ".join(present))
+    if not denied and early == "3.1":
+        issues.append("Check clause 3.1: the accident named may be an old one")
     # The diagnosis may be unreadable while the history still names excluded care.
     told = re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", narrative, flags=re.I)
     if denied != "5.2" and re.search(EXCLUDED_CARE, told, re.I):
@@ -308,12 +342,17 @@ def adjudicate(bundle, member, policy, reading=None):
         eyes = 2 if re.search(BOTH_EYES, clinical, re.I) else 1
         given = re.sub(HEDGED, " ", clinical, flags=re.I)
         # "Bilateral cataract" is a disease. Only the procedure says what was operated.
-        done = str(bundle["chosen"].get("procedure", {}).get("value"))
+        done = bundle["chosen"].get("procedure", {}).get("value") or "cataract"
         both_done = re.search(BOTH_EYES, re.sub(HEDGED, " ", done, flags=re.I), re.I)
+        care = reading.get("care")
         if remaining > cataract and (
             eyes == 2 and not both_done or not re.search(CATARACT, given, re.I)
         ):
             issues.append("Check clause 4.3: which eyes were operated in this stay")
+        elif remaining > cataract and (
+            care is not None and "3.2" not in care or not re.search(EYE_SURGERY, done, re.I)
+        ):
+            issues.append("Check clause 4.3: this stay may not be for the cataract")
         if remaining > cataract * eyes:
             apply("4.3", f"Cataract cap × {eyes} eye(s)", cataract * eyes)
     if remaining > insured:
