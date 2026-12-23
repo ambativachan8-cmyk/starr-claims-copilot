@@ -54,9 +54,9 @@ Set LLM_ENABLED=true for the app and evaluator. The reader has two bounded jobs.
 | Job | When | What code checks |
 |---|---|---|
 | Read each limit in the policy wording and quote it | Once per wording, then shown on every claim | The quote must be in the PDF word for word, contain the number and use the right unit. Then it is compared with the rule in use |
-| Pick a treatment for an expense no rule recognises | Per unknown expense | It must be one of four options. The claim always goes to an officer |
+| Pick a treatment for an expense no rule recognises | Per unknown expense | It must be one of four options and match an item printed in the policy. Lines of at most 5% of the bill together are then settled. Anything else goes to an officer |
 
-`python -m scripts.check_reader --reworded` reproduces the results. The model never changes a rupee. The rules take each number from the policy wording itself, so a changed percentage, age or limit is followed with the model on or off. A clause written in a sentence form the rules do not know sends the claim to an officer.
+`python -m scripts.check_reader --reworded` reproduces the results. The model never works out an amount. The rules take each number from the policy wording itself, so a changed percentage, age or limit is followed with the model on or off. A clause written in a sentence form the rules do not know sends the claim to an officer.
 
 The quotation always comes from the policy PDF. Only policy text and expense names reach the model, never patient identity. If the reader is down, the rules carry on alone.
 
@@ -152,5 +152,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 23 Dec | Claude Code tested the live server, which approved one invented claim for twice its bill. It fixed that and the smaller gaps in the change log. Separate Claude agents attacked the spending limit, audited the entry against the scoring table and wrote the outage, officer desk and rollout changes. | Every fix has a test. The practice claims were run again before and after. |
 | 23 Dec | Claude Code made the rules read every limit from the policy PDF, and fixed the bill and Hindi faults of a sixth exam. Separate Claude agents wrote that exam and 67 policy rewordings without seeing the code, and a third reproduced 16 reliability and security faults, all now fixed. It then worked through every miss of the sixth exam. | First scores were recorded before any fix. The 278 practice claims were run again after each step. |
 | 23 Dec | Claude Code updated the live server, broke the code on purpose to find missing tests, and walked through the desk in a browser. One Claude agent hunted for wrong payments and reproduced ten. Another graded the entry against the scoring table. | All ten are fixed, with answers worked out by hand in [the tests](tests/test_bill_traps.py). The newest code ran on the server in a throwaway copy, not on the live desk. |
+| 23 Dec | Separate Claude agents reworked the reader, the policy rules, the queue and Hindi handwriting, each on its own branch. Claude Code merged them, then sat a seventh exam written by another agent and worked through its misses. | The first score was recorded before any fix. All earlier exams were scored again after each step. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

@@ -6,17 +6,18 @@
 |---|---|
 | Organizer labels, on the server, newest code | 20/20 decisions and amounts, 100/100 fields |
 | Claims never seen before, organizer's style, two exams | 53/54 decisions |
-| Claims never seen before, unfamiliar hospital designs, three exams | 34/76 decisions. The rest went to an officer |
-| Wrong approvals on all 130 of those claims | 1, since fixed |
+| Claims never seen before, unfamiliar hospital designs, four exams | 53/106 decisions. The rest went to an officer |
+| Wrong approvals on all 160 of those claims | 1, since fixed |
 | Time and model cost, 60 organizer claims on the server | 8.1 s on average, 18 s at the 95th percentile, ₹0.17 a claim |
 
-These rows count the three exams sealed until the code was frozen: 4, 5a and 6. Two earlier exams scored lower and are listed below. The exam claims were written by separate Claude agents. They and their answers stay outside this repository, so exam scores cannot be repeated from it. The tests, the policy checks, the Compose install and the demo can.
+These rows count the four exams sealed until the code was frozen: 4, 5a, 6 and 7. Two earlier exams scored lower and are listed below. The exam claims were written by separate Claude agents. They and their answers stay outside this repository, so exam scores cannot be repeated from it. The tests, the policy checks, the Compose install and the demo can.
 
 ### Builds
 
 | Build | Where it ran |
 |---|---|
-| `1bcf5f2` | On the live desk since 23 Dec, 15:46. All CI jobs passed |
+| `434a344` | On the live desk since 23 Dec, 17:26. All CI jobs passed |
+| `0bc9cf2` and later | On the same server in a throwaway copy of the container, with the hosted model. Not on the live desk |
 | `3909e57` | On the same server in a throwaway copy of the container, with the hosted model. Not on the live desk |
 | Older builds | Named beside each result. Results without a place ran on one Windows laptop |
 
@@ -35,8 +36,9 @@ These rows count the three exams sealed until the code was frozen: 4, 5a and 6. 
 | of which organizer-style claims | | 18/18 | | 0 | 0 | 0 | 0 | 0 |
 | of which new hospital designs | | 6/12 | | 0 | 0 | 6 | 2 | 0 |
 | **6, another new agent, new designs only, scored on the server** | `6c0b2a4` | **20/40** | **28/40** | **0** | **0** | **20** | **7** | **1** |
+| **7, another new agent, new designs only, scored on the server** | `0bc9cf2` | **19/30** | **28/30** | **0** | **0** | **11** | **0** | **1** |
 
-This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen builds decided 53 of 54 correctly. On unfamiliar designs half still go to an officer. Exam 6 confirms that on harder pages: phone photos, tax invoices, carried-forward pages, pharmacy slips and Hindi. It ran through the evaluation API in a throwaway copy of the live container with the hosted model, at a median of 14.3 s and a maximum of 42.5 s a claim. No claim cost more than ₹1.74. Exam 5b, the other 30 claims, stays unopened until the build is final. Its files had SHA-256 `92cd8573…c08fe0` when sealed on 22 Dec. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
+This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen builds decided 53 of 54 correctly. On unfamiliar designs half still go to an officer. Exam 6 confirms that on harder pages: phone photos, tax invoices, carried-forward pages, pharmacy slips and Hindi. It ran through the evaluation API in a throwaway copy of the live container with the hosted model, at a median of 14.3 s and a maximum of 42.5 s a claim. No claim cost more than ₹1.74. Exam 7 ran the same way at a median of 16.1 s and a maximum of 26.4 s, and no claim cost more than ₹1.33. Its amounts were nearly all right. The 11 needless referrals were mostly small items under everyday names. Exam 5b, the other 30 claims, stays unopened until the build is final. Its files had SHA-256 `92cd8573…c08fe0` when sealed on 22 Dec. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
 
 ### The same claims after fixes
 
@@ -45,8 +47,8 @@ This is the only table that estimates claims we have never seen. The hidden clai
 | Organizer labels | 20/20 | 20/20 | 0 | 0 | 0 | 0 | 0 |
 | Exam 1 | 48/48 | 46/48 | 0 | 0 | 0 | 0 | 0 |
 | Exam 2 | 37/40 | 38/40 | 0 | 0 | 2 | 0 | 0 |
-| Exam 3 | 32/40 | 36/40 | 0 | 0 | 8 | 0 | 2 |
-| Exam 4 | 58/60 | 59/60 | 0 | 0 | 2 | 0 | 0 |
+| Exam 3 | 38/40 | 39/40 | 0 | 0 | 2 | 0 | 0 |
+| Exam 4 | 60/60 | 60/60 | 0 | 0 | 0 | 0 | 0 |
 | Exam 5a | 30/30 | 30/30 | 0 | 0 | 0 | 0 | 0 |
 
 These are regression results. The claims guided the fixes, so they say nothing about new ones. BLD011 in exam 2 contains a corrupt file, which the scoring script skips and the real pipeline sends to query.
@@ -78,6 +80,32 @@ On the server a claim took a median of 9.7 s and at most 28.6 s, and cost at mos
 The laptop run without a model has no earlier claims on file, so the duplicate X6A24 was matched to X6A04 in a separate step. The other duplicate, X6A30, was missed because the first copy's invoice number could not be read. It still goes to an officer. In 7 of the 11 needless queries the proposed amount is already right. None of the 278 practice claims changed its answer, and none of the 20 labelled ones is wrong.
 
 **What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
+
+**What exam 7 taught us**
+
+- Titles such as "IPD BILL" and "CREDIT BILL" were not taken for bills, and two tables side by side were read across.
+- A companion's bed was taken for the patient's room.
+- Small expenses such as "MRD charges" or "Personal hygiene kit" sent honest claims to an officer, although the suggested clause was right every time.
+- The most serious one looked harmless. On a blurred bill with a forged total, one of several readings took 16,300 for 26,300, and that happened to match the forgery. The claim still went to an officer, but only because of a date. Such a bill now always does.
+
+| Exam 7 | Decisions | Payable exact | Wrong approvals | Wrong rejections | Needless queries | False fraud flags | Missed fraud |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| First attempt, hosted model, on the server, `0bc9cf2` | 19/30 | 28/30 | 0 | 0 | 11 | 0 | 1 |
+| After fixes, hosted model, on the server | 30/30 | 29/30 | 0 | 0 | 0 | 0 | 1 |
+| After fixes, no model, on the laptop | 15/30 | 22/30 | 0 | 0 | 15 | 6 | 2 |
+
+The second row shows that the faults are fixed, not how the next exam will go. The model's answers from the earlier run were reused where the question had not changed. The last row is the cost of losing the model on blurred phone photos: half of the claims go to an officer.
+
+### Expenses no rule knows
+
+Labels were set by hand from clauses 4.2 and 5.1 before each run. The second list was written after the wording of the questions was final.
+
+| List | Expenses | Settled, right | Settled, though the policy does not name them | Settled against the policy | Sent to an officer |
+|---|---:|---:|---:|---:|---:|
+| Used while writing the questions | 70 | 35 | 1 | 0 | 34 |
+| Written afterwards | 32 | 8 | 0 | 0 | 24 |
+
+The one wrong match took an infection-control charge for consumables. The 5% limit bounds what such a mistake can cost.
 
 ## On the live server
 
@@ -302,7 +330,7 @@ The lookup runs beside page reading, so the steps add up to more than the whole.
 | M4 · 10 | The organizer's labels hold no flags, so we count them on [the practice claims](#fraud-flags). A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
 | M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
-| M7 · 12 | Waiting for the change. | The full request was not on the portal on 23 Dec at 16:28. |
+| M7 · 12 | Waiting for the change. | The full request was not on the portal on 23 Dec at 19:05. |
 | G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 409 tests, all passing on Linux on the server. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, a rerun on the server gave 3/4 amounts and 18/20 fields, with all four sent to an officer to confirm. The fourth, in Devanagari digits, is misread and stops. It took a median of 17.9 s and at most ₹0.86 a claim. Real handwriting is not measured. |
 

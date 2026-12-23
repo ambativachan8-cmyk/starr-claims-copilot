@@ -194,6 +194,14 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Refuse chat questions about another claim, and never repeat a decision that is only printed on a page.
 - Say in words what the core holds, and fold its raw reply away.
 
+**A seventh exam.** It scored 19 of 30 decisions and 28 of 30 amounts on first attempt, with nothing wrongly approved or rejected.
+
+- Know more bill titles, read two tables side by side, and do not charge a group heading and its items twice.
+- Settle a small expense the rules do not know when the model matches it to an item printed in the policy and a second question confirms the match. It had always gone to an officer.
+- Never let one rare misread digit prove a forged total. Most readings must agree with the amount, and the second reader's objection now reaches an officer.
+- Accept a discount printed in its own row when the row proves it.
+- Treat a companion's bed as an attendant charge, not as the patient's room.
+
 ## M7 · Pending
 
-The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 16:28 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 19:05 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
