@@ -138,13 +138,13 @@ def mentioned_wait(fields, clinical, member, terms, narrative):
     )
 
 
-def odd_days(days, nights, cut):
-    """More room days than nights pays for days not stayed. One extra is normal, because
-    hospitals may count the first and the last day. Fewer days make the daily rate look
-    high, which matters only when the rate is cut."""
+def odd_days(days, nights, cut, rooms=1):
+    """More room days than nights pays for days not stayed. One extra for each room is
+    normal, because hospitals may count the first and the last day in it. Fewer days make
+    the daily rate look high, which matters only when the rate is cut."""
     if nights is None or nights < 0:
         return None  # already an issue or a flag
-    if days > nights + 1 or cut and days < nights:
+    if days > nights + rooms or cut and days < nights:
         return f"Check the room days: {days} billed for a stay of {nights} nights"
 
 
@@ -174,11 +174,7 @@ def room_ratio(bundle, daily, icu_daily):
         # unclear which cut the linked fees take, so an officer decides below.
         if all(rate <= (icu_daily if icu else daily) for icu, rate in stays):
             limit = icu_daily if all(icu for icu, _ in stays) else daily
-            return (
-                limit,
-                F(1),
-                odd_days(days, nights, False) if len(stays) == 1 else None,
-            )
+            return limit, F(1), odd_days(days, nights, False, len(stays))
         if len(stays) == 1 and len(bundle["rooms"]) == 1:
             # A day-wise bill repeats the same room on every date.
             bundle["rooms"][0].update(rate=rents[0]["rate"], days=days)

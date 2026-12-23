@@ -83,10 +83,13 @@ Ward Room Rent (4 days @ Rs 4,500) 18,000.00
 Nursing Charges 4,000.00
 TOTAL 40,000.00"""
     head = BILL.split("Room: ")[0] + "Particulars Amount\n"
-    result = decide(head + stays)
+    # Six billed days fit six nights. For the two nights of the first papers they do not.
+    assert decide(head + stays).decision == "query"
+    head, summary = (t.replace("2026-06-17", "2026-06-21") for t in (head, SUMMARY))
+    result = decide(head + stays, summary)
     assert (result.decision, result.payable_amount) == ("partial", 36000)
     over = stays.replace("4,500) 18,000", "5,500) 22,000").replace("40,000", "44,000")
-    assert decide(head + over).decision == "query"
+    assert decide(head + over, summary).decision == "query"
 
 
 @pytest.mark.parametrize(
