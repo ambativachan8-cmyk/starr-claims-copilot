@@ -207,6 +207,14 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Say "Plan limit not read" when a policy hides its room limit. The page had shown a placeholder of ₹100 crore a day.
 - Split the payment rules, the bill row reader and the worker into named steps. All 348 practice claims gave identical results.
 
+**An independent review.** An agent that had not seen our work worked 37 hard claims out by hand and compared them with the rules.
+
+- Pay an implant or a test in full when its row also names the theatre or the operation, as in "Implant (OT)". It had been reduced with the room, without asking anyone.
+- Say that the amount is before any room limit when a stay in several rooms goes to an officer.
+- Stop treating a fracture caused by disease as an accident.
+- Look again at a handwritten bill that does not add up, in larger parts. The new reading counts only when it adds up to the total seen before.
+- Remove the PostgreSQL driver, which nothing used, and a second way to run the desk locally.
+
 ## M7 · Pending
 
 The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 20:33 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
