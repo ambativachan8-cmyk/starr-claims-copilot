@@ -203,6 +203,7 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Treat a companion's bed as an attendant charge, not as the patient's room.
 - Answer both parts of a question such as "Why was nursing reduced, and did the patient have surgery?". The desk had answered the first and said nothing about the second.
 - Tell the chat the plan's room limit. Asked for it, the hosted model had given the billed rate, and an answer about a limit now needs evidence about one.
+- Say that a claim does not show something, never that it did not happen, and never answer a question about the patient with a policy clause.
 - Say "Plan limit not read" when a policy hides its room limit. The page had shown a placeholder of ₹100 crore a day.
 - Split the payment rules, the bill row reader and the worker into named steps. All 348 practice claims gave identical results.
 

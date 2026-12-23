@@ -199,6 +199,8 @@ def test_a_question_about_another_claim_is_refused(claim, monkeypatch, model, qu
         ("How much was the room rent?", "Room rent: billed ₹20,000"),
         ("What is the patient's phone number?", "couldn't find"),
         ("Is the patient diabetic?", "couldn't find"),
+        ("Did the patient have surgery?", "couldn't find"),
+        ("What does the policy say about cataract surgery?", "Policy clause 4.3"),
         ("Who is the treating doctor?", "couldn't find"),
         ("What is the bill number?", "Bill number: Z9"),
         ("What is the patient's name?", "Example Person"),
