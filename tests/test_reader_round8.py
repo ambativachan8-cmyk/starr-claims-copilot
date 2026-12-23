@@ -245,6 +245,18 @@ def test_a_row_lost_in_one_reading_comes_back_from_another():
     assert REPAIRED in doc["issues"]
 
 
+def test_a_lost_row_takes_the_name_printed_just_above_its_amount():
+    # 5,000 - 4,000 = 1,000. The other reading left that amount one row below its name.
+    heading = [(0, "Particulars", 90), (300, "Amount", 400)]
+    total = [(0, "Total", 60), (350, "5,000.00", 400)]
+    nursing = [(0, "Nursing", 90), (350, "4,000.00", 400)]
+    doc = parse(page(heading, nursing, total), 0)
+    name, amount = [(0, "Consumables", 150)], [(0, "Sar", 40), (350, "1,000.00", 400)]
+    other = parse(page(heading, nursing, name, amount, total), 0)
+    extract.restore_row(doc, [(other, b"")])
+    assert [(line["label"], line["amount"]) for line in doc["lines"]][1] == ("Consumables", 1000)
+
+
 def test_a_forged_total_is_not_explained_by_a_row_we_already_have():
     doc, _ = reading("Nursing 4,000", "Surgeon 3,000", total="11,000")
     extract.restore_row(doc, [reading("Nursing 4,000", "Surgeon 3,000", total="11,000")])

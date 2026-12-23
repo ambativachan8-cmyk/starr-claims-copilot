@@ -820,8 +820,9 @@ def restore_row(doc, reads):
         return
     missing = doc["total"]["amount"] - float(line_sum(doc)) - doc.get("brought", 0)
     for read, _ in reads:
-        rows = [line for line in read["lines"] if line["amount"] == missing]
-        known = [line for line in rows if expense(line["label"]) != "unknown"]
+        found = [line for line in read["lines"] if line["amount"] == missing]
+        found += [named_line(read, line["row"], float("inf"), missing) for line in found]
+        known = [line for line in found if expense(line["label"]) != "unknown"]
         # As often as we have it already, it is no lost row and the total may be forged.
         if known and amounts(read)[:-1].count(missing) > amounts(doc)[:-1].count(missing):
             place = dict(page=doc["page"], row=doc["total"]["row"])
