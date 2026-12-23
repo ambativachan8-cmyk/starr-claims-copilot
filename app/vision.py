@@ -231,6 +231,9 @@ def nearly_printed(doc, label, amount):
     )
 
 
+CONFIRM_AMOUNTS = "Confirm the bill amounts, which OCR could not fully read"
+
+
 def right_product(rate, quantity, amount):
     """The row's own arithmetic. Tax invoices print the gross in place of the rate, and some
     add GST to it."""
@@ -298,7 +301,11 @@ def merge_bill(doc, answer):
     handwriting = answer.get("by_hand") and unseen == len(lines)
     noise = handwriting and doc["lines"] and doc.get("total") and mismatch(doc)
     if clean and not noise and (swapped or not same):
-        return  # OCR read a complete bill. A different story needs an officer.
+        # OCR read a complete bill, so its figures stand. But when OCR itself saw the model's
+        # amount at another size, one misread digit may have made a forged total fit.
+        if any(index is None and seen for _, _, index, seen, _ in lines):
+            doc["issues"].append(CONFIRM_AMOUNTS)
+        return
     # A Hindi total has no label OCR knows, and OCR can lose most of a faint table. The sum
     # must then match, and a person confirms it.
     confirm = unseen == len(lines) or not same and (
@@ -353,7 +360,7 @@ def merge_bill(doc, answer):
     if handwriting and not balanced:
         doc["issues"].append(UNREADABLE)
     if confirm:
-        doc["issues"].append("Confirm the bill amounts, which OCR could not fully read")
+        doc["issues"].append(CONFIRM_AMOUNTS)
 
 
 def merge(doc, answer, others=()):

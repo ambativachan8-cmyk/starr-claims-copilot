@@ -90,6 +90,12 @@ def test_one_misread_digit_cannot_hide_a_forged_total():
     assert outvoted(met, [twice, twice, [5000, 4000, 9000]])
     # A single other reading is the misread one that made us look again.
     assert not outvoted(met, [twice, [5000, 4000, 9000]])
+    # Then the second reader decides whether an officer must look.
+    lines = [dict(label="Nursing", amount=5000), dict(label="Medicines", amount=3000)]
+    for other_size, doubt in (("Medicines 3,000.00", True), ("Medicines 4,000.00", False)):
+        doc = documents(text.format("4,000.00"))[0] | dict(elsewhere=[other_size])
+        vision.merge(doc, dict(kind="bill", lines=lines, total=9000))
+        assert amounts(doc) == [5000, 4000] and bool(doc["issues"]) is doubt
 
 
 @pytest.mark.parametrize(
