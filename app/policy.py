@@ -86,9 +86,9 @@ APPLIES = r"(?: (?:applies|apply|is (?:payable|applicable|charged)|(?:shall|will
 EVERYONE = r"(?:to|for|on) (?:every|each|all) (?:admissible )?claims?(?: irrespective of age)?"
 # "When all insured persons are 70" is about the others on the policy too, so it is left out.
 PERSON = (
-    r"(?:(?:when|if|where) (?:the insured(?: person| member)? (?:is|has) )?"
+    r"(?:(?:when|if|where|for) (?:the insured(?: person| member)? (?:is|has) )?"
     r"|(?:(?:for|to|by) )?(?:(?:the|an?|every|all) )?"
-    r"(?:insured(?: persons?| members?)?|persons?|members?)(?: who)?(?: is| are| has| have)? )?"
+    r"(?:insured(?: persons?| members?)?|persons?|members?|patients?)(?: who)?(?: is| are| has| have)? )?"
 )
 AGED = (
     r"(?:aged )?(?:(?P<from_age>\d+) or above(?:,? (?:and|but) below (?P<below_age>\d+))?"
@@ -97,7 +97,7 @@ AGED = (
 WHO = rf"(?:{EVERYONE}|{PERSON}{AGED})"
 TIER = [
     rf"{CHARGE}{APPLIES}(?: only)? {WHO}",
-    rf"(?:only )?{WHO},? (?:pays? )?{CHARGE}{APPLIES}",
+    rf"(?:only )?{WHO},? (?:(?:pay|bear)s? )?{CHARGE}{APPLIES}",
 ]
 NEXT_TIER = rf"(?:[.,;]|,? and) (?=(?:an? )?(?:{COPAY} of )?[\d.]+%)"
 AFTER_ALL = r",? after all other deductions(?: and sub-limits)?$"
@@ -171,7 +171,7 @@ def names(text, known):
 def copay_tiers(text):
     """Every co-pay the clause names, by age, or None when the clause says anything else.
     Two tiers for one age are None too, because the clause does not say which one counts."""
-    if re.fullmatch(rf"no {COPAY} applies", text):
+    if re.fullmatch(rf"no {COPAY}{APPLIES}", text):
         return []
     text = re.sub(AFTER_ALL, "", text)
     parts = [text] if re.fullmatch(TIER[1], text) else re.split(NEXT_TIER, text)

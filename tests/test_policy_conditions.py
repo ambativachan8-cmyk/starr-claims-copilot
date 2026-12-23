@@ -241,6 +241,7 @@ TWENTY_FROM_70 = [
     "the date of admission, after all other deductions and sub-limits.",
     "Members who have completed 70 years of age pay a co-payment of 20%.",
     "When the insured person is aged 70 or above, a co-payment of 20% applies.",
+    "Patients aged 70 or above bear a 20% co-payment.",
     "0% co-payment for persons aged up to the age of 69 and 20% from the age of 70.",
 ]
 BANDS = [
@@ -252,6 +253,7 @@ TIERS = [
     "A co-payment of 10% applies when the insured is aged 61 to 69 and 20% when aged 70 or above.",
     "10% co-pay for persons aged 61 or above and below 70, and 20% co-pay for persons aged 70 "
     "or above, after all other deductions and sub-limits.",
+    "A co-payment of 10% applies for ages 61 to 69 and 20% for ages 70 and above.",
     "A co-payment of 10% applies from age 61 to 69. A co-payment of 20% applies from age 70.",
 ]
 EVERYONE = [
@@ -269,6 +271,7 @@ def share_paid(clause, age):
 @pytest.mark.parametrize(
     "clauses, payable",
     [
+        (["No co-payment is applicable."], {30: 10000, 80: 10000}),
         (TWENTY_FROM_70, {60: 10000, 69: 10000, 70: 8000, 90: 8000}),
         (BANDS, {60: 10000, 61: 9000, 69: 9000, 70: 10000}),
         (TIERS, {60: 10000, 61: 9000, 69: 9000, 70: 8000}),
