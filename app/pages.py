@@ -236,6 +236,22 @@ def read_page(gray, erase=True):
     return best if real_words(best[0]) >= 8 else upright
 
 
+def read_sides(jpeg, cut):
+    """The rows left and right of a cut in the picture that read_page returned."""
+    image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    left, right = ocr(image[:, :cut])[0], ocr(image[:, cut:])[0]
+    for row in right:
+        row["cells"] = [[start + cut, text, end + cut] for start, text, end in row["cells"]]
+    return left, right
+
+
+def read_corner(jpeg):
+    """The rows in the top right corner of the picture that read_page returned."""
+    image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    height, width = image.shape
+    return ocr(image[: height // 4, width // 2 :])[0]
+
+
 def ocr(gray, erase=True):
     image = straighten(gray)
     clean = flip_dark_bands(image)
