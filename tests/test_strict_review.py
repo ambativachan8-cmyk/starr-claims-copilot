@@ -18,7 +18,7 @@ from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
-from app import clauses, config, files, pages, vision, worker
+from app import clauses, config, desk, files, pages, vision, worker
 from app.core import Core, CoreFault
 from app.database import SessionFactory, create_tables
 from app.jobs import enqueue
@@ -291,3 +291,68 @@ def test_a_database_error_never_prints_a_signed_link():
     with pytest.raises(OperationalError) as caught, SessionFactory() as session:
         session.execute(text("SELECT :link FROM missing"), dict(link="Signature=SECRET"))
     assert "SECRET" not in str(caught.value)
+
+
+def test_password_guessing_stops_without_locking_out_the_real_officer(monkeypatch):
+    monkeypatch.setattr(config, "OFFICERS", {"asha": "right"})
+    monkeypatch.setattr(desk, "WRONG_LOGINS", {})
+    create_tables()
+    visitor = TestClient(app)
+
+    def login(password, address):
+        # A visitor can invent the first part. Only the last one comes from our own proxy.
+        header = {"x-forwarded-for": f"{len(desk.WRONG_LOGINS)}.0.0.1, {address}"}
+        return visitor.get("/", auth=("asha", password), headers=header).status_code
+
+    assert [login("guess", "203.0.113.5") for _ in range(12)] == [401] * 10 + [429] * 2
+    assert login("right", "203.0.113.5") == 429
+    assert login("right", "198.51.100.7") == 200
+    # A new address in the same IPv6 network is the same visitor.
+    codes = [login("guess", f"2001:db8:1:2::{n}") for n in range(11)]
+    assert codes == [401] * 10 + [429]
+    now = desk.monotonic()
+    monkeypatch.setattr(desk, "monotonic", lambda: now + desk.WRONG_SECONDS + 1)
+    assert login("right", "203.0.113.5") == 200
+
+
+def finished(claim_id, invoice, monkeypatch, member=True, flags=(), job=None):
+    """Run one claim through the worker with a ready-made reading of its papers."""
+
+    def analyze(blobs, lookup, prior, save_image, progress):
+        copied = ["duplicate_bill"] if invoice in prior else []
+        result = dict(decision="approve", payable_amount=100, fraud_flags=[*flags, *copied])
+        result["fields"] = dict(patient_name="Asha", diagnosis="Fever", total_billed=100)
+        trace = dict(times=dict(ingest=0), lines=[], interpretation=dict(state="off"))
+        trace |= dict(notes=[], needed=[], member={} if member else None)
+        return result, trace, [invoice]
+
+    monkeypatch.setattr(worker, "analyze", analyze)
+    key = job or enqueue(claim_id, "P", True, [f"https://example.org/{claim_id}"])
+    with SessionFactory() as session:
+        worker.process_job(session.get(EvalJob, key))
+    return key
+
+
+def answer(key):
+    with SessionFactory() as session:
+        result = session.get(EvalJob, key).result
+        return result["decision"], result["fraud_flags"]
+
+
+def test_the_claim_received_later_is_the_copy_even_when_it_is_read_first(client, monkeypatch):
+    waiting = enqueue("FIRST", "P", True, ["https://example.org/FIRST"])
+    later = finished("SECOND", "inv1", monkeypatch)
+    assert answer(later) == ("approve", [])
+    finished("FIRST", "inv1", monkeypatch, job=waiting)
+    assert answer(waiting) == ("approve", [])
+    assert answer(later) == ("query", ["duplicate_bill"])
+    # The first claim sent again, and then its copy sent again, change nothing.
+    assert answer(finished("FIRST", "inv1", monkeypatch)) == ("approve", [])
+
+
+def test_a_strangers_claim_cannot_take_a_patients_invoice(client, monkeypatch):
+    finished("UNKNOWN-POLICY", "inv2", monkeypatch, member=False)
+    finished("OTHER-PERSON", "inv2", monkeypatch, flags=["name_age_mismatch"])
+    assert answer(finished("PATIENT", "inv2", monkeypatch)) == ("approve", [])
+    copy = finished("REAL-COPY", "inv2", monkeypatch)
+    assert answer(copy)[1] == ["duplicate_bill"]

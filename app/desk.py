@@ -6,6 +6,7 @@ import statistics
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlsplit
 
 from fastapi import (
@@ -62,6 +63,26 @@ templates.env.globals.update(
 )
 security = HTTPBasic(auto_error=False)
 
+# Ten wrong passwords from one address in fifteen minutes, and that address has to wait.
+WRONG_LOGINS = {}
+WRONG_LIMIT, WRONG_SECONDS = 10, 900
+
+
+def visitor(request):
+    """Where a request comes from. Caddy adds the real address at the end of the header."""
+    address = request.headers.get("x-forwarded-for", request.client.host)
+    address = address.split(",")[-1].strip()
+    # One IPv6 customer has billions of addresses, so only the network part counts.
+    return ":".join(address.split(":")[:4]) if ":" in address else address
+
+
+def recent_wrong_logins(address):
+    since = monotonic() - WRONG_SECONDS
+    for known, times in list(WRONG_LOGINS.items()):
+        if times[-1] < since:
+            WRONG_LOGINS.pop(known, None)
+    return [at for at in WRONG_LOGINS.get(address, []) if at > since]
+
 
 def officer(request: Request, credentials=Depends(security)):
     local = request.client.host in (
@@ -71,10 +92,16 @@ def officer(request: Request, credentials=Depends(security)):
     ) and request.url.hostname in ("127.0.0.1", "localhost", "testserver")
     request.state.officer = "officer"
     if not (local and not config.PUBLIC_BASE_URL and not config.OFFICERS):
+        address = visitor(request)
+        wrong = recent_wrong_logins(address)
+        if len(wrong) >= WRONG_LIMIT:
+            raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes")
         expected = config.OFFICERS.get(credentials.username) if credentials else None
         if not expected or not secrets.compare_digest(
             credentials.password.encode(), expected.encode()
         ):
+            if credentials:  # A browser asks once without a password. That is no guess.
+                WRONG_LOGINS.setdefault(address, []).append(monotonic())
             raise HTTPException(
                 401,
                 "Officer login required. Reviewers: the test login is in the project README.",

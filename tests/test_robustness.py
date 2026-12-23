@@ -166,9 +166,10 @@ def test_first_claim_owns_an_invoice(monkeypatch):
     def analyze_stub(blobs, lookup, prior, save_image, progress):
         seen.update({k: v for k, v in prior.items() if k == "k"})
         fields = dict(patient_name="Example", total_billed=0)
-        result = dict(decision="query", payable_amount=0, fields=fields)
+        result = dict(decision="query", payable_amount=0, fields=fields, fraud_flags=[])
         state = dict(state="off")
-        return result, dict(times=dict(ingest=0), lines=[], interpretation=state), ["k"]
+        trace = dict(times=dict(ingest=0), lines=[], interpretation=state, member={})
+        return result, trace | dict(notes=[], needed=[]), ["k"]
 
     monkeypatch.setattr(worker, "analyze", analyze_stub)
     for claim, url, owner in (("A", "1", {}), ("B", "2", {"k": "A"}), ("A", "3", {})):

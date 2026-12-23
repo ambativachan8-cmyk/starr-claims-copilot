@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app import config
 from app.core import Core, CoreFault
 from app.database import SessionFactory
+from app.extract import lookalike
 from app.files import download
 from app.jobs import log
 from app.models import EvalJob
@@ -84,6 +85,50 @@ def claim_next_job():
         return job
 
 
+def earlier_invoices(session, job):
+    """Invoice numbers seen in other claims, with the claim that was received first. A claim
+    sent again keeps its own invoices, and officers' practice uploads stay out of graded runs."""
+    owners = {}
+    received_earlier = (EvalJob.channel == "history") & (job.channel != "history") | (
+        (EvalJob.channel == job.channel) & (EvalJob.created_at < job.created_at)
+    )
+    for claim_id, keys in session.execute(
+        select(EvalJob.claim_id, EvalJob.bills)
+        # Not only ready claims: one that runs again keeps the invoice it owns.
+        .where(received_earlier)
+        .order_by(EvalJob.channel != "history", EvalJob.created_at)
+    ):
+        for key in keys:
+            owners.setdefault(key, claim_id)
+    return {key: owner for key, owner in owners.items() if owner != job.claim_id}
+
+
+def flag_later_copies(session, job, invoices):
+    """After an outage a later claim can finish first, before we knew this one's invoice."""
+    ours = {lookalike(key) for key in invoices}
+    for copy in session.scalars(
+        select(EvalJob).where(
+            EvalJob.channel == job.channel,
+            EvalJob.created_at > job.created_at,
+            EvalJob.claim_id != job.claim_id,
+            EvalJob.status == "ready",
+            EvalJob.action.is_(None),
+        )
+    ):
+        flags = copy.result["fraud_flags"]
+        if "duplicate_bill" in flags or not ours & {lookalike(key) for key in copy.bills}:
+            continue
+        flags = sorted([*flags, "duplicate_bill"])
+        copy.result = copy.result | dict(decision="query", fraud_flags=flags)
+        note = f"Invoice already claimed under {job.claim_id}"
+        copy.trace = copy.trace | dict(
+            notes=[*copy.trace["notes"], note],
+            needed=sorted({*copy.trace["needed"], "7.4"}),
+            why="Resolve the points below before paying",
+        )
+        log(session, copy, note + ", which was received first but read later")
+
+
 def process_job(job):
     folder = config.STATE / job.id
     folder.mkdir(exist_ok=True)
@@ -154,23 +199,17 @@ def process_job(job):
         (folder / f"{index}.jpg").write_bytes(data)
 
     with SessionFactory() as session:
-        # The first claim to present an invoice owns it, so resubmitting that claim is
-        # never a duplicate. Officer practice uploads stay out of graded runs.
-        owners = {}
-        for claim_id, keys in session.execute(
-            select(EvalJob.claim_id, EvalJob.bills)
-            # Not only ready claims: one that runs again keeps the invoice it owns.
-            .where(EvalJob.channel.in_([job.channel, "history"]))
-            .order_by(EvalJob.channel != "history", EvalJob.created_at)
-        ):
-            for key in keys:
-                owners.setdefault(key, claim_id)
-        prior = {key: owner for key, owner in owners.items() if owner != job.claim_id}
+        prior = earlier_invoices(session, job)
     result, trace, bills = analyze(blobs(), lookup, prior, save_image, progress)
     trace["times"]["download"] = download_seconds
     trace["times"]["ingest"] -= download_seconds
     # An identical later request reads this to know that the answer deserves a new run.
     trace["core_unavailable"] = core_unavailable
+    # Anyone can post to the evaluation address. Papers of another person, or a policy the
+    # core does not know, must not turn the real patient's later claim into a "copy".
+    unknown_member = trace.get("member") is None and not core_unavailable
+    if unknown_member or "name_age_mismatch" in result["fraud_flags"]:
+        bills = []
     with SessionFactory.begin() as session:
         current = session.get(EvalJob, job.id)
         current.status = "ready"
@@ -180,6 +219,7 @@ def process_job(job):
         current.bills = bills
         current.error_message = None
         current.file_urls = []
+        flag_later_copies(session, current, set(bills) - set(prior))
         log(
             session,
             current,
