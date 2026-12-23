@@ -8,7 +8,8 @@ from decimal import Decimal
 from time import perf_counter, sleep
 from xml.etree.ElementTree import ParseError
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import aliased
 from app import config
 from app.core import Core, CoreFault
 from app.database import SessionFactory
@@ -76,33 +77,57 @@ def claim_next_job():
             # claim never waits behind one that is being tried again.
             .order_by(EvalJob.channel != "eval", EvalJob.attempts, EvalJob.created_at)
             .limit(1)
-            .with_for_update(skip_locked=True)
         )
-        if job:
-            job.status = "processing"
-            job.attempts += 1
-            log(session, job, f"Started attempt {job.attempts}")
+        if job is None:
+            return None
+        # Checked again as it is written, so only one of two workers can take it.
+        taken = session.execute(
+            update(EvalJob)
+            .where(EvalJob.id == job.id, EvalJob.status == "queued")
+            .values(status="processing", attempts=EvalJob.attempts + 1)
+        )
+        if not taken.rowcount:
+            return None
+        session.refresh(job)
+        log(session, job, f"Started attempt {job.attempts}")
         return job
 
 
 PAID = EvalJob.action["decision"].as_string().in_(("approve", "partial"))
+
+# When a claim first came in. Signed links expire, so a claim that failed may come again with
+# new ones, and it keeps its place. Papers we did read count from the day they came.
+attempt = aliased(EvalJob)
+RECEIVED = (
+    select(func.min(attempt.created_at))
+    .where(
+        attempt.claim_id == EvalJob.claim_id,
+        attempt.channel == EvalJob.channel,
+        (attempt.id == EvalJob.id) | (attempt.status == "failed"),
+    )
+    .scalar_subquery()
+)
+APART = ("history", "trial")
+
+
+def received(session, job):
+    return session.scalar(select(RECEIVED).where(EvalJob.id == job.id))
 
 
 def earlier_invoices(session, job):
     """Invoice numbers seen in other claims, with the claim that was received first. A claim
     sent again keeps its own invoices, and officers' practice uploads stay out of graded runs."""
     owners = {}
-    sees_history = job.channel not in ("history", "trial")
-    received_earlier = (EvalJob.channel == "history") & sees_history | (
+    received_earlier = (EvalJob.channel == "history") & (job.channel not in APART) | (
         (EvalJob.channel == job.channel)
         # An officer may already have paid a claim that was received after this one.
-        & ((EvalJob.created_at < job.created_at) | PAID)
+        & ((RECEIVED < received(session, job)) | PAID)
     )
     for claim_id, keys in session.execute(
         select(EvalJob.claim_id, EvalJob.bills)
         # Not only ready claims: one that runs again keeps the invoice it owns.
         .where(received_earlier)
-        .order_by(EvalJob.channel != "history", EvalJob.created_at)
+        .order_by(EvalJob.channel != "history", RECEIVED)
     ):
         for key in keys:
             owners.setdefault(key, claim_id)
@@ -110,32 +135,41 @@ def earlier_invoices(session, job):
 
 
 def flag_copies(session, job, invoices, paid=False):
-    """Mark undecided claims that hold the same invoice. After an outage a later claim can
-    finish first, before we knew this one's invoice. Once an officer pays this one, every
-    other copy counts, whichever came first."""
+    """Mark undecided claims that hold the same invoice. A later claim can finish first,
+    before we knew this one's invoice. Once an officer pays this one, every other copy counts,
+    whichever came first."""
     ours = {lookalike(key) for key in invoices}
+    later = EvalJob.channel == job.channel
+    if not paid:
+        later &= RECEIVED > received(session, job)
+    if job.channel == "history":
+        later |= EvalJob.channel.not_in(APART)
     for copy in session.scalars(
         select(EvalJob).where(
-            EvalJob.channel == job.channel,
-            True if paid else EvalJob.created_at > job.created_at,
+            later,
             EvalJob.claim_id != job.claim_id,
             EvalJob.status == "ready",
             EvalJob.action.is_(None),
         )
     ):
-        flags = copy.result["fraud_flags"]
-        if "duplicate_bill" in flags or not ours & {lookalike(key) for key in copy.bills}:
-            continue
-        flags = sorted([*flags, "duplicate_bill"])
-        copy.result = copy.result | dict(decision="query", fraud_flags=flags)
-        note = f"Invoice already claimed under {job.claim_id}"
-        copy.trace = copy.trace | dict(
-            notes=[*copy.trace["notes"], note],
-            needed=sorted({*copy.trace["needed"], "7.4"}),
-            why="Resolve the points below before paying",
-        )
-        reason = "an officer has paid" if paid else "was received first but read later"
-        log(session, copy, f"{note}, which {reason}")
+        if ours & {lookalike(key) for key in copy.bills}:
+            reason = "an officer has paid" if paid else "was received first but read later"
+            mark_copy(session, copy, job.claim_id, reason)
+
+
+def mark_copy(session, copy, owner, reason):
+    flags = copy.result["fraud_flags"]
+    if "duplicate_bill" in flags:
+        return
+    flags = sorted([*flags, "duplicate_bill"])
+    copy.result = copy.result | dict(decision="query", fraud_flags=flags)
+    note = f"Invoice already claimed under {owner}"
+    copy.trace = copy.trace | dict(
+        notes=[*copy.trace["notes"], note],
+        needed=sorted({*copy.trace["needed"], "7.4"}),
+        why="Resolve the points below before paying",
+    )
+    log(session, copy, f"{note}, which {reason}")
 
 
 def process_job(job):
@@ -221,6 +255,8 @@ def process_job(job):
         trace["held_bills"], bills = bills, []  # They count once an officer pays the claim.
     with SessionFactory.begin() as session:
         current = session.get(EvalJob, job.id)
+        if current.attempts != job.attempts:
+            return  # A restarted service has taken this claim over. Its answer counts.
         current.status = "ready"
         current.progress = "Ready"
         current.result = result
@@ -228,12 +264,17 @@ def process_job(job):
         current.bills = bills
         current.error_message = None
         current.file_urls = []
+        session.flush()  # From here on nobody else can write until we have finished.
         flag_copies(session, current, set(bills) - set(prior))
         log(
             session,
             current,
             f"Proposed {result['decision']} · {rupees(result['payable_amount'])} · {len(trace['lines'])} lines · {trace['interpretation']['state']}",
         )
+        # An officer may have paid a copy while we were reading.
+        for key, owner in earlier_invoices(session, current).items():
+            if key not in prior and lookalike(key) in map(lookalike, bills):
+                mark_copy(session, current, owner, "an officer has paid")
 
 
 def run_one_job():
@@ -247,6 +288,8 @@ def run_one_job():
     except Exception as error:
         with SessionFactory.begin() as session:
             current = session.get(EvalJob, job.id)
+            if current.attempts != job.attempts:
+                return True  # A restarted service has taken this claim over.
             retry = job.attempts < config.MAX_JOB_ATTEMPTS and not isinstance(
                 error, ValueError
             )
@@ -272,6 +315,7 @@ def reconcile_one():
         )
     if job is None:
         return False
+    restart_if_stuck()  # The core can hang as well.
     receipt = dict(job.receipt or {})
     receipt.pop("error", None)  # An earlier attempt's error is in the activity log.
     try:
@@ -288,8 +332,12 @@ def reconcile_one():
     except Exception as error:
         outcome = "Check status"
         receipt["error"] = type(error).__name__
+    finally:
+        faulthandler.cancel_dump_traceback_later()
     with SessionFactory.begin() as session:
         current = session.get(EvalJob, job.id)
+        if current.sync != "Pending":
+            return True  # A second process was faster. Its receipt stays.
         current.receipt = receipt
         current.sync = outcome
         reference = receipt.get("submission", {}).get("ReferenceNumber", "no reference")

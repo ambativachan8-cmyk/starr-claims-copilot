@@ -182,3 +182,152 @@ def test_a_few_claims_of_the_pack_can_fill_the_evaluator_desk(tmp_path, monkeypa
     with SessionFactory() as session:
         (claim,) = session.query(EvalJob)
     assert (claim.channel, claim.claim_id) == ("trial", "TRIAL-CLM002")
+
+
+def test_two_workers_never_take_the_same_claim():
+    for n in range(20):
+        enqueue(f"RACE-{n}", "P", True, [f"https://example.org/{n}"])
+
+    def waiting():
+        with SessionFactory() as session:
+            return session.query(EvalJob).filter_by(status="queued").count()
+
+    def work(_):
+        while waiting():
+            yield worker.claim_next_job()
+
+    with ThreadPoolExecutor(6) as pool:
+        taken = [t for part in pool.map(lambda n: list(work(n)), range(6)) for t in part if t]
+    assert len(taken) == len({claim.id for claim in taken}) == 20
+    assert {job(claim.id).attempts for claim in taken} == {1}
+
+
+def reading(decision="approve", bills=(), during=lambda: None):
+    """Stands in for reading the papers. Something else may happen while they are read."""
+
+    def analyze(blobs, lookup, prior, save_image, progress):
+        copied = ["duplicate_bill"] if set(bills) & set(prior) else []
+        result = dict(decision="query" if copied else decision, payable_amount=100)
+        result |= dict(fraud_flags=copied, fields=dict(patient_name="Asha", total_billed=100))
+        trace = dict(times=dict(ingest=0), lines=[], interpretation=dict(state="off"))
+        during()
+        return result, trace | dict(notes=[], needed=[], member={}), list(bills)
+
+    return analyze
+
+
+def received(claim_id, link="a"):
+    return enqueue(claim_id, "P", True, [f"https://example.org/{claim_id}/{link}"])
+
+
+def flags(key):
+    return job(key).result["fraud_flags"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_worker_that_was_replaced_cannot_overwrite_the_answer(monkeypatch, fails):
+    """A second process starts while the first still reads. Its restart takes the claim over."""
+    key = received("TAKEN-OVER")
+
+    def second_process():
+        monkeypatch.setattr(worker, "analyze", reading("partial"))
+        worker.recover()
+        assert worker.run_one_job()
+        with SessionFactory.begin() as session:
+            session.get(EvalJob, key).action = dict(decision="partial", amount=100)
+        if fails:
+            raise ValueError("No readable page")
+
+    monkeypatch.setattr(worker, "analyze", reading("approve", during=second_process))
+    worker.run_one_job()
+    assert (job(key).status, job(key).result["decision"]) == ("ready", "partial")
+
+
+def test_a_copy_paid_while_this_claim_was_being_read_is_noticed(monkeypatch):
+    first, second = received("FIRST"), received("SECOND")
+    monkeypatch.setattr(worker, "analyze", reading(bills=["inv1"]))
+    with SessionFactory() as session:
+        worker.process_job(session.get(EvalJob, second))
+
+    def officer_pays():
+        desk_client = TestClient(app, base_url="http://127.0.0.1", follow_redirects=False)
+        form = dict(decision="approve", amount=100, reason="Checked the papers")
+        assert desk_client.post(f"/review/{second}/action", data=form).status_code == 303
+
+    monkeypatch.setattr(worker, "analyze", reading(bills=["inv1"], during=officer_pays))
+    worker.run_one_job()
+    assert flags(first) == ["duplicate_bill"] and job(first).result["decision"] == "query"
+    assert "Invoice already claimed under SECOND" in job(first).trace["notes"]
+
+
+def test_past_claims_that_are_read_late_still_expose_a_copy(monkeypatch):
+    """On a new server live claims go first, so the history is read after them."""
+    monkeypatch.setattr(worker, "analyze", reading(bills=["inv1"]))
+    past = enqueue("PAST", "P", True, [b"scan"], channel="history")
+    live = received("LIVE")
+    trial = enqueue("MINE", "P", True, [b"scan"], channel="trial")
+    while worker.run_one_job():
+        pass
+    assert flags(live) == ["duplicate_bill"]
+    assert "Invoice already claimed under PAST" in job(live).trace["notes"]
+    assert flags(past) == flags(trial) == []
+
+
+@pytest.mark.parametrize("read_first", ["again", "second"])
+def test_a_claim_sent_again_with_fresh_links_keeps_its_place(monkeypatch, read_first):
+    """Signed links expire. The hospital sends the first claim again, after another one."""
+    first = received("FIRST")
+    monkeypatch.setattr(worker, "analyze", reading(during=lambda: 1 / 0))
+    monkeypatch.setattr(config, "MAX_JOB_ATTEMPTS", 1)
+    worker.run_one_job()
+    assert job(first).status == "failed"
+    keys = dict(second=received("SECOND"), again=received("FIRST", "fresh"))
+    monkeypatch.setattr(worker, "analyze", reading(bills=["inv1"]))
+    for name in sorted(keys, key=lambda name: name != read_first):
+        with SessionFactory() as session:
+            worker.process_job(session.get(EvalJob, keys[name]))
+    assert flags(keys["again"]) == [] and flags(keys["second"]) == ["duplicate_bill"]
+
+
+def test_new_papers_of_an_old_claim_do_not_take_over_an_invoice(monkeypatch):
+    """The first claim was read, with another invoice. Now it presents the second one's."""
+    keys = []
+    for claim, link, invoice in (("OLD", "a", "x"), ("OWNER", "a", "y"), ("OLD", "b", "y")):
+        keys.append(received(claim, link))
+        monkeypatch.setattr(worker, "analyze", reading(bills=[invoice]))
+        worker.run_one_job()
+    assert [flags(key) for key in keys] == [[], [], ["duplicate_bill"]]
+
+
+SENT = dict(decision="partial", amount=100, request_id="one", officer="asha", mode="Accepted")
+
+
+def test_a_second_worker_cannot_undo_a_reconciled_decision(monkeypatch):
+    monkeypatch.setattr(config, "SOAP_WRITES", True)
+    key = add(action=SENT, sync="Pending")
+
+    def the_other_worker_was_faster(claim_id, action):
+        with SessionFactory.begin() as session:
+            other = session.get(EvalJob, key)
+            other.sync, other.receipt = "Reconciled", dict(submission={})
+        raise ConnectionError("Lost")
+
+    monkeypatch.setattr(worker.core, "push", the_other_worker_was_faster)
+    worker.reconcile_one()
+    assert job(key).sync == "Reconciled" and job(key).receipt == dict(submission={})
+
+
+def test_a_core_that_never_finishes_its_answer_cannot_hold_the_worker():
+    """Fifteen letters a minute never reach a timeout. Docker restarts the ended process."""
+    program = """
+import time
+from app import config, worker
+config.SOAP_WRITES = True
+worker.STUCK_SECONDS = 1
+worker.core.push = lambda *_: time.sleep(30)
+worker.reconcile_one()
+"""
+    key = add(action=SENT, sync="Pending")
+    ended = subprocess.run([sys.executable, "-c", program], timeout=20, capture_output=True)
+    assert ended.returncode == 1 and b"Timeout" in ended.stderr
+    assert job(key).sync == "Pending"
