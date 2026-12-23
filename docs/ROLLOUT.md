@@ -92,7 +92,7 @@ together before expanding.
 |---|---|---|---|
 | Wrong payout | Reviewer's amount differs, or the same line keeps being corrected | An officer decides every claim, and doubt becomes a query. Sample approvals | Claims lead |
 | Wrong rejection | Appeal, complaint or reviewer disagrees | The model cannot reject alone. A second officer reads every rejection during the pilot | Medical reviewer |
-| Model down | More queries, and notes that the second reading is missing | Rules carry on. If the treatment check cannot run, a claim inside the 24-month wait goes to an officer | Engineer |
+| Model down | More queries, and notes that the second reading is missing | Rules carry on. If the treatment check cannot run, a claim inside the 24-month wait that the rules would pay goes to an officer | Engineer |
 | Core down | "Verify policy wording and plan" on many claims | The desk retries, then passes the claim to an officer with ₹0 proposed. Use the present process | IT |
 | Model budget runs out | As model down, with spend near the limit | Compose sets ₹150 a day and ₹1,100 in all, about 940 and 6,900 claims. Enough for the pilot, too little for full volume | Budget owner |
 | One server, one worker | Health check fails, or claims stay queued | Unfinished claims resume after a restart. Restoring a daily snapshot can lose a day. Never start a second copy, which could take the same claim twice | IT |
@@ -152,8 +152,8 @@ enter decisions in the core as they do now.
 | Every threshold here, and who makes the go or no-go call | Claims head, compliance |
 | What starts and stops the turnaround clock | Compliance |
 | The amount above which a supervisor approves, and where that is recorded | Claims head |
-| Whether the desk may write to the insurer's core. Compose cannot point at another core yet, and at most 25 decisions can be sent in all unless the limit is raised | IT, claims head |
-| What happens when one claim is uploaded twice and both decisions are sent. The desk does not stop it | IT, claims head |
+| Whether the desk may write to the insurer's core. CORE_URL points the desk at another core with the same SOAP interface, which has not been tried on a real one. At most 25 decisions can be sent in all unless the limit is raised | IT, claims head |
+| What should happen when one claim is uploaded twice. The desk refuses to send a second decision, unless the first was a query | IT, claims head |
 | Whether real claims may be used, where, and how long they are kept | Compliance, security |
 | Who makes "keep nothing" a rule on the AWS account | AWS organisation administrator |
 | Who pays after the pilot. The present server is set to stop on 1 February 2027 | Budget owner |

@@ -20,6 +20,7 @@ from app.extract import (
     AMOUNT,
     DATE,
     MONEY_ROW,
+    REPAIRED,
     UNREADABLE,
     amounts,
     charged_rows,
@@ -299,7 +300,7 @@ def merge_bill(doc, answer):
     if total is not None and not carried and (total_seen or "total" not in doc):
         where = place(doc, total_row, f"Total {total}", total_seen)
         doc["total"] = dict(label="Total", amount=float(total), **where)
-    doc["issues"] = [issue for issue in doc["issues"] if issue != UNREADABLE]
+    doc["issues"] = [issue for issue in doc["issues"] if issue not in (UNREADABLE, REPAIRED)]
     if confirm:
         doc["issues"].append("Confirm the bill amounts, which OCR could not fully read")
 

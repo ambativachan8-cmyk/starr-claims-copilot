@@ -16,6 +16,7 @@ from app.vocabulary import (
     HEDGED,
     ICU,
     PAST,
+    STAY_DAYS,
     SUGGESTS_EXCLUDED,
     expense,
     listed_treatments,
@@ -131,6 +132,10 @@ def room_ratio(bundle, daily, icu_daily):
     rents = [line for line in bundle["lines"] if expense(line["label"]) == "room"]
     if not rents:
         return daily, F(1), None
+    for line in rents:
+        printed = re.search(STAY_DAYS, line["label"], re.I)
+        if "rate" not in line and printed:
+            line["rate"] = line["amount"] / int(printed[1])
     stays = {
         (bool(re.search(ICU, l["label"], re.I)), F(str(l["rate"])))
         for l in rents
@@ -144,9 +149,15 @@ def room_ratio(bundle, daily, icu_daily):
         if len(stays) == 1 and len(bundle["rooms"]) == 1:
             # A day-wise bill repeats the same room on every date.
             total = sum(F(str(line["amount"])) for line in rents)
-            bundle["rooms"][0]["days"] = int(total / F(str(rents[0]["rate"])))
+            rate = rents[0]["rate"]
+            bundle["rooms"][0].update(rate=rate, days=int(total / F(str(rate))))
     wards = {bool(re.search(ICU, l["label"], re.I)) for l in rents}
-    if len(bundle["rooms"]) != 1 or len(wards) > 1:
+    # Two rooms without rates would be averaged, which could hide one above the limit.
+    # OCR spells one name in several ways, so equal amounts are the same room.
+    names = {re.sub(r"[^a-z]+", " ", line["label"].lower()).strip() for line in rents}
+    billed = [line["amount"] for line in rents]
+    mixed = len(names) > 1 and min(billed) < max(billed) > daily
+    if len(bundle["rooms"]) != 1 or len(wards) > 1 or len(stays) > 1 or mixed:
         return daily, F(1), "Verify room details or multiple stays"
     room = bundle["rooms"][0]
     rent = sum(F(str(line["amount"])) for line in rents)

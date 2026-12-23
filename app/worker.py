@@ -85,12 +85,17 @@ def claim_next_job():
         return job
 
 
+PAID = EvalJob.action["decision"].as_string().in_(("approve", "partial"))
+
+
 def earlier_invoices(session, job):
     """Invoice numbers seen in other claims, with the claim that was received first. A claim
     sent again keeps its own invoices, and officers' practice uploads stay out of graded runs."""
     owners = {}
     received_earlier = (EvalJob.channel == "history") & (job.channel != "history") | (
-        (EvalJob.channel == job.channel) & (EvalJob.created_at < job.created_at)
+        (EvalJob.channel == job.channel)
+        # An officer may already have paid a claim that was received after this one.
+        & ((EvalJob.created_at < job.created_at) | PAID)
     )
     for claim_id, keys in session.execute(
         select(EvalJob.claim_id, EvalJob.bills)
@@ -103,13 +108,15 @@ def earlier_invoices(session, job):
     return {key: owner for key, owner in owners.items() if owner != job.claim_id}
 
 
-def flag_later_copies(session, job, invoices):
-    """After an outage a later claim can finish first, before we knew this one's invoice."""
+def flag_copies(session, job, invoices, paid=False):
+    """Mark undecided claims that hold the same invoice. After an outage a later claim can
+    finish first, before we knew this one's invoice. Once an officer pays this one, every
+    other copy counts, whichever came first."""
     ours = {lookalike(key) for key in invoices}
     for copy in session.scalars(
         select(EvalJob).where(
             EvalJob.channel == job.channel,
-            EvalJob.created_at > job.created_at,
+            True if paid else EvalJob.created_at > job.created_at,
             EvalJob.claim_id != job.claim_id,
             EvalJob.status == "ready",
             EvalJob.action.is_(None),
@@ -126,7 +133,8 @@ def flag_later_copies(session, job, invoices):
             needed=sorted({*copy.trace["needed"], "7.4"}),
             why="Resolve the points below before paying",
         )
-        log(session, copy, note + ", which was received first but read later")
+        reason = "an officer has paid" if paid else "was received first but read later"
+        log(session, copy, f"{note}, which {reason}")
 
 
 def process_job(job):
@@ -209,7 +217,7 @@ def process_job(job):
     # core does not know, must not turn the real patient's later claim into a "copy".
     unknown_member = trace.get("member") is None and not core_unavailable
     if unknown_member or "name_age_mismatch" in result["fraud_flags"]:
-        bills = []
+        trace["held_bills"], bills = bills, []  # They count once an officer pays the claim.
     with SessionFactory.begin() as session:
         current = session.get(EvalJob, job.id)
         current.status = "ready"
@@ -219,7 +227,7 @@ def process_job(job):
         current.bills = bills
         current.error_message = None
         current.file_urls = []
-        flag_later_copies(session, current, set(bills) - set(prior))
+        flag_copies(session, current, set(bills) - set(prior))
         log(
             session,
             current,

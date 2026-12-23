@@ -33,6 +33,7 @@ from app.jobs import enqueue, log
 from app.models import EvalJob, Event, new_job_id
 from app.rules import indian, rupees
 from app.schemas import Decision, Identifier
+from app.worker import flag_copies
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["money"] = lambda n: "—" if n is None else "₹" + indian(n)
@@ -186,7 +187,7 @@ ABOUT_MONEY = chat.words(
     "why amount money rupees deducted deduction reduced reduction cut less lower low small "
     "smaller biggest largest main most more not only full fully paid pay paying payable "
     "payout payment being been please explain reason got get difference between than billed "
-    "you your our actual total can could would should"
+    "you your our actual total invoice sum can could would should"
 )
 
 
@@ -194,11 +195,12 @@ def answer(job, question):
     """Return a grounded observation or abstain. No cross-claim index."""
     text = question.lower()
     trace = job.trace
-    if re.search(r"quer|reject|decision|propos|approv", text):
+    if re.search(r"quer|reject|decision|propos|approv|calculat|comput", text):
         proposal, _ = chat.evidence(trace, job.result)[0]
         flags = [flag.replace("_", " ") for flag in job.result["fraud_flags"]]
         return dict(text=proposal, sources=[], quotes=flags + trace["issues"])
-    if re.search(r"\bwhy\b|deduct|reduc|payable|payout|\bpaid\b", text):
+    reduced = re.search(r"\bwhy\b|deduct|reduc|payable|payout|\bpaid\b", text)
+    if reduced or "billed" in text:
         cuts = [line for line in trace["lines"] if line["payable"] < line["amount"]]
         asked = chat.words(question)
         named = [(asked & chat.words(line["label"]), line) for line in trace["lines"]]
@@ -208,6 +210,12 @@ def answer(job, question):
             for number, (shared, line) in enumerate(named)
             if shared
         ]
+        # "Why was 4,200 deducted?" names a line by its money.
+        figures = chat.numbers(question)
+        for line in trace["lines"]:
+            cut = line["amount"] - line["payable"]
+            if cut and chat.numbers(f"{cut:.2f}") <= figures:
+                named = [(1, 0, 0, line)]
         if named:
             line = max(named, key=lambda match: match[:3])[3]
             return dict(
@@ -218,7 +226,7 @@ def answer(job, question):
         known = set().union(*(chat.words(fact) for fact, _ in chat.evidence(trace, job.result)))
         if asked - ABOUT_MONEY - known:
             return dict(text=NO_EVIDENCE)
-        if cuts:
+        if reduced and cuts:
             largest = max(cuts, key=lambda line: line["amount"] - line["payable"])
             return dict(
                 source=largest,
@@ -379,6 +387,9 @@ def action(
         )
         if not changed.rowcount:
             raise HTTPException(409, "Already reviewed")
+        if decision in ("approve", "partial"):
+            job.bills = job.bills or job.trace.get("held_bills", [])
+            flag_copies(session, job, set(job.bills), paid=True)
         log(
             session,
             job,

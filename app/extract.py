@@ -28,6 +28,7 @@ from app.vocabulary import (
     PAGE_KINDS,
     REDUCTION,
     SHORT_DIAGNOSIS,
+    STAY_DAYS,
     SUBTOTAL,
     TOTAL,
     LABEL_WORDS,
@@ -85,6 +86,7 @@ TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*"
 TAX_ROW = r"\W*(?:[csi]?gst|[o0]st|tax)\b"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
+REPAIRED = "Confirm the amount corrected to make the bill add up"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
@@ -159,7 +161,9 @@ def labelled_values(text):
         marks.insert(0, (plain.start(1), plain.end(1), field, plain[1]))
     # "रोगी / Patient: Asha Rao आयु / Age: 44" names each label twice. OCR spoils the Hindi
     # name of the next label, and it must not become part of the value before it.
-    twice = marks and re.search(r"\S\s*/\s*$", text[: marks[0][0]])
+    # "Insured / Patient: Asha Rao" is only an English label with two words.
+    before = marks and re.search(r"(\S+)\s*/\s*$", text[: marks[0][0]])
+    twice = before and not ANY_LABEL.fullmatch(before[1])
     for index, (_, end, field, _) in enumerate(marks):
         stop = marks[index + 1][0] if index + 1 < len(marks) else len(text)
         value = text[end:stop]
@@ -275,6 +279,9 @@ def parse(rows, page):
                 net and not paid
             ):
                 doc["issues"].append("Check advance or discount on the bill")
+            named = re.fullmatch(TOTAL_LABEL, money[1], re.I)
+            if named and float(number(money[2])) - doc["total"]["amount"] >= 1:
+                doc["issues"].append("A later total on the bill is higher")
     if kind == "bill":
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
         numbers = part.groups() if part else (1, 1)
@@ -308,29 +315,41 @@ def running_balance(doc):
     """A ledger prints the balance after every charge: "Nursing 1,200 6,700". When each
     balance is the one before it plus the charge, every row has proved itself. The last
     balance may still differ from the printed total, and then the total is the forged one."""
-    balance, lines, lost = Decimal(0), [], False
+    balance, given_back, lines, lost = Decimal(0), Decimal(0), [], False
     for index, row in enumerate(doc["rows"]):
         pair = CHARGE_AND_BALANCE.search(row["text"])
         if not pair or "total" in doc and index >= doc["total"]["row"]:
             continue
         charge, after = number(pair[1]), number(pair[2])
+        name = row["text"][: pair.start()]
+        if balance - charge == after and re.search(DEDUCTION, name, re.I):
+            balance = after
+            given_back += charge
+            continue
         if not charge or balance + charge != after:
-            # "Day total 22-Oct-2026 14,995" is no charge. A charge that does not follow
+            # "Day total 22-Oct-2026 14,995" is no charge. Anything else that does not follow
             # from the balance above it means that we lost a row.
-            lost |= bool(lines) and expense(row["text"][: pair.start()]) != "unknown"
+            lost |= bool(lines) and not re.search("total", name, re.I)
             continue
         balance = after
         edge = min((right for _, text, right in row.get("cells", []) if pair[1] in text), default=0)
         line = named_line(doc, index, edge or float("inf"), charge)
         if expense(line["label"]) == "unknown":
-            line["label"] = row["text"][: pair.start()].strip(" |_.:-")
-        if expense(line["label"]) == "room":
-            line["rate"] = float(charge)
+            line["label"] = name.strip(" |_.:-")
+        if expense(line["label"]) == "room" and not re.search(STAY_DAYS, name, re.I):
+            line["rate"] = float(charge)  # one row for each day
         lines.append(line)
-    if len(lines) < 4 or lost:
+    if len(lines) < 3:
+        return False
+    if lost:
+        # The balances must not be added up as charges and then called a forged total.
+        doc["issues"].append(UNREADABLE)
         return False
     doc["lines"] = lines
     doc["issues"] = [i for i in doc["issues"] if i not in (UNREADABLE, CONTRADICTED)]
+    doc["given_back"] = float(given_back)
+    if given_back:
+        doc["issues"].append("Check advance or discount on the bill")
     return True
 
 
@@ -451,7 +470,9 @@ def quantity_under(doc, quantity, rate, source):
         above = dict(label=label or (near or [""])[0], amount=float(amount), **source)
         doc["lines"].append(above)
     doc.setdefault("named", []).append(index - 1)
-    if above["amount"] != amount:
+    beside = QUANTITY_UNDER.sub("", doc["rows"][index]["text"], count=1)
+    printed = re.fullmatch(rf"\W*({AMOUNT})\W*", beside)
+    if above["amount"] != amount or printed and number(printed[1]) != amount:
         doc["issues"].append(CONTRADICTED)
     elif expense(above["label"]) == "room":
         above["rate"] = float(rate)
@@ -515,6 +536,7 @@ def read_bill_row(doc, text, source, in_table):
         return False
     if re.search(DEDUCTION, label, re.I):
         doc["issues"].append("Check advance or discount on the bill")
+        doc["given_back"] = doc.get("given_back", 0) + float(amount)
         return in_table
     # Before the table only "250.00" or "250/-" can be an expense, never a bare number.
     if not in_table and not re.search(r"[.,]\s?\d\d$|/\s?\W?\W*$|\d [0Oe]{2}$", text):
@@ -651,11 +673,15 @@ def repair_digit(doc):
             new = f"{old + gap:.2f}"
             alike = len(new) == len(f"{old:.2f}")
             alike = alike and sum(a != b for a, b in zip(new, f"{old:.2f}")) == 1
-            if alike and has_figure(doc["rows"][line["row"]]["text"], Decimal(new)):
+            text = doc["rows"][line["row"]]["text"]
+            # When the row prints the difference too, that is a discount or a tax. Undoing
+            # it would let a forged total through.
+            if alike and has_figure(text, Decimal(new)) and not has_figure(text, abs(gap)):
                 found.append((line, float(new)))
         if len(found) == 1:
             found[0][0]["amount"] = found[0][1]
             doc["lines"] = lines
+            doc["issues"].append(REPAIRED)  # The second reader or an officer confirms it.
             return
 
 
@@ -750,9 +776,12 @@ def lookalike(serial):
     return serial.translate(str.maketrans("oilsbzgq", "01158269"))
 
 
-def one_stroke(serial):
-    """Also drop a stroke read twice. "327/IP" on one photo was "327/I1P" on the next."""
-    return re.sub(r"(.)\1+", r"\1", lookalike(serial))
+def same_serial(first, second):
+    """Also accept a stroke read twice. "327/IP" on one photo was "327/I1P" on the next.
+    1001 and 1101 are equally long, so there no stroke was added and the numbers differ."""
+    first, second = lookalike(first), lookalike(second)
+    once = [re.sub(r"(.)\1+", r"\1", serial) for serial in (first, second)]
+    return first == second or len(first) != len(second) and once[0] == once[1]
 
 
 def same_rows(first, second):
@@ -790,7 +819,7 @@ def join_bills(docs):
             for key, seen in bills.items():
                 same = (seen["total"] or {}).get("amount") == doc["total"]["amount"]
                 if same and same_rows(seen, doc):
-                    if one_stroke(serial) != one_stroke(key):
+                    if not same_serial(serial, key):
                         issues.append(
                             "Two bills with the same total but different numbers"
                         )
@@ -804,6 +833,7 @@ def join_bills(docs):
                 lines=list(doc["lines"]),
                 total=doc.get("total"),
                 room=doc.get("room"),
+                given_back=doc.get("given_back", 0),
                 issues=list(doc["issues"]),
             )
         elif amounts(doc) in bill["pages"]:
@@ -816,6 +846,7 @@ def join_bills(docs):
             bill["pages"].append(amounts(doc))
             bill["lines"] += doc["lines"]
             bill["issues"] += doc["issues"]
+            bill["given_back"] += doc.get("given_back", 0)
             if doc.get("total") and not doc["total"].get("carried"):
                 bill["total"] = doc["total"]
             if "rate" not in (bill["room"] or {}):
@@ -942,6 +973,8 @@ def combine(docs, member, prior_bills):
             # Failing to read a row is our problem. It must not become an accusation.
             if "Unreadable bill row" in bill["issues"]:
                 issues.append("Bill rows could not all be read, so check the total")
+            elif abs(float(line_sum(bill)) - bill["given_back"] - bill["total"]["amount"]) < 1:
+                pass  # The rows less the printed discount make the total. An officer checks it.
             else:
                 flags.add("total_mismatch")
 

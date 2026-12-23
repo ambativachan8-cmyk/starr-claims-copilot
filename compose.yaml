@@ -12,6 +12,7 @@ services:
         bind:
           create_host_path: false
     environment:
+      CORE_URL: ${CORE_URL:-}
       SOAP_USER: ${SOAP_USER:?Supply the sandbox user}
       SOAP_PASSWORD: ${SOAP_PASSWORD:?Supply the sandbox password}
       OFFICER_PASSWORD: ${OFFICER_PASSWORD:?Set a desk password}

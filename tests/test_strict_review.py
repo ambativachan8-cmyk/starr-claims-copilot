@@ -356,3 +356,25 @@ def test_a_strangers_claim_cannot_take_a_patients_invoice(client, monkeypatch):
     assert answer(finished("PATIENT", "inv2", monkeypatch)) == ("approve", [])
     copy = finished("REAL-COPY", "inv2", monkeypatch)
     assert answer(copy)[1] == ["duplicate_bill"]
+
+
+def pay(client, key):
+    form = dict(decision="approve", amount=100, reason="Checked the papers")
+    assert client.post(f"/review/{key}/action", data=form).status_code == 303
+
+
+def test_a_claim_read_after_its_copy_was_paid_is_flagged(client, monkeypatch):
+    waiting = enqueue("FIRST", "P", True, ["https://example.org/FIRST"])
+    pay(client, finished("SECOND", "inv3", monkeypatch))
+    finished("FIRST", "inv3", monkeypatch, job=waiting)
+    assert answer(waiting)[1] == ["duplicate_bill"]
+
+
+def test_paying_a_claim_flags_every_undecided_copy(client, monkeypatch):
+    # Papers with a wrong name do not own their invoice, until an officer accepts them.
+    doubted = finished("A", "inv4", monkeypatch, flags=["name_age_mismatch"])
+    ready = finished("B", "inv4", monkeypatch)
+    assert answer(ready) == ("approve", [])
+    pay(client, doubted)
+    assert answer(ready) == ("query", ["duplicate_bill"])
+    assert answer(finished("C", "inv4", monkeypatch))[1] == ["duplicate_bill"]

@@ -40,7 +40,7 @@ Set LLM_ENABLED=true for the app and evaluator. The reader has two bounded jobs.
 | Read each limit in the policy wording and quote it | Once per wording, then shown on every claim | The quote must be in the PDF word for word, contain the number and use the right unit. Then it is compared with the rule in use |
 | Pick a treatment for an expense no rule recognises | Per unknown expense | It must be one of four options. The claim always goes to an officer |
 
-`python -m scripts.check_reader --reworded` reproduces the results. The model never changes a rupee. If a rule's number is no longer printed in its clause, the claim goes to an officer even with the model off.
+`python -m scripts.check_reader --reworded` reproduces the results. The model never changes a rupee. The rules take each number from the policy wording itself, so a changed percentage, age or limit is followed with the model on or off. A clause written in a sentence form the rules do not know sends the claim to an officer.
 
 The quotation always comes from the policy PDF. Only policy text and expense names reach the model, never patient identity. If the reader is down, the rules carry on alone.
 
@@ -57,7 +57,7 @@ Any server that speaks the OpenAI chat format can replace the local model. Use o
 | READER_INPUT_INR, READER_OUTPUT_INR | ₹ per million tokens, so each claim shows what it cost |
 | READER_DAILY_INR, READER_TOTAL_INR | After this many ₹ in a day, or in all, the desk stops calling the model and the rules carry on. The evaluation address is public, so a stranger could spend the credit. They need both prices above. 0 is no limit |
 
-A hosted model also checks which [waiting-period or exclusion clause](ARCHITECTURE.md#which-clause-does-this-treatment-fall-under) a treatment falls under. If it cannot be reached, a claim inside the 24-month wait goes to an officer.
+A hosted model also checks which [waiting-period or exclusion clause](ARCHITECTURE.md#which-clause-does-this-treatment-fall-under) a treatment falls under. If it cannot be reached, a claim inside the 24-month wait that the rules would pay goes to an officer. The rules' own word list can still reject.
 
 It also lets officers ask a claim free-form questions. An answer appears only when it names its evidence and every number in it is printed there.
 
@@ -79,7 +79,9 @@ The example URL illustrates shape only. The body returned is `{"status_url":"...
 # Native process environment must contain the SOAP credentials and LLM_ENABLED
 .\.venv\Scripts\python -m scripts.evaluate --pack ..\data --count 60
 .\.venv\Scripts\python -m scripts.check_release
-# Crash, dead link, 40 pages, repeated POSTs and a lost receipt, against a stand-in core
+# Crash, dead link, 40 pages, repeated POSTs and a lost receipt, against a stand-in core.
+# The first command saves the policy records that the drill needs
+.\.venv\Scripts\python -m scripts.evaluate --count 60 --save DIRECTORY
 .\.venv\Scripts\python -m scripts.drill --snapshots DIRECTORY
 ```
 

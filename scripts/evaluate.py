@@ -12,9 +12,11 @@ from app.core import Core
 from app.pipeline import analyze
 
 
-def evaluate(pack, count, snapshots=None):
+def evaluate(pack, count, snapshots=None, save=None):
     config.POLICIES = str(pack / "policies")
     client = Core()
+    if save:
+        save.mkdir(parents=True, exist_ok=True)
     predictions = {}
     owners = {}
     times = defaultdict(list)
@@ -25,7 +27,10 @@ def evaluate(pack, count, snapshots=None):
         def lookup():
             if snapshots:
                 return json.loads((snapshots / (key + ".policy")).read_text())
-            return client.policy(row["policy_number"])
+            record = client.policy(row["policy_number"])
+            if save:
+                (save / (key + ".policy")).write_text(json.dumps(record))
+            return record
 
         start = perf_counter()
         files = ((pack / "claims" / key / name).read_bytes() for name in row["files"])
@@ -117,6 +122,9 @@ def score(predictions, gold):
     def f1(tp, fp, fn):
         return round(2 * tp / (2 * tp + fp + fn), 4)
 
+    if not any("fraud_flags" in target for target in gold):
+        risks["false_fraud_flags"] = risks["missed_fraud_flags"] = "not labelled"
+
     return dict(
         n=len(errors),
         decision_accuracy=decisions / len(errors),
@@ -134,8 +142,9 @@ if __name__ == "__main__":
     parser.add_argument("--pack", type=Path, default=Path("../data"))
     parser.add_argument("--count", type=int, choices=range(1, 61), default=20)
     parser.add_argument("--snapshots", type=Path)
+    parser.add_argument("--save", type=Path, help="keep each policy record here")
     parser.add_argument("--report", type=Path, default=config.STATE / "report.json")
     args = parser.parse_args()
-    report = evaluate(args.pack, args.count, args.snapshots)
+    report = evaluate(args.pack, args.count, args.snapshots, args.save)
     args.report.write_text(json.dumps(report, indent=2))
     print({k: v for k, v in report.items() if k != "review"})

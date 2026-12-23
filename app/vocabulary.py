@@ -44,7 +44,9 @@ PAGE_KINDS = [
 TOTAL = r"(?:e\W*[o0]\W*e\W+)?(?:grand |net |gross |final )?total(?: (?:bill|payable|amount|charges|of|this))*|gross amount|net (?:amount|payable|(?:hospital )?bill)(?: payable)?|amount billed|(?:gross |net )?(?:bill|invoice) (?:amount|total)|amount payable"
 # Money already paid or given up. It is not an expense, and an officer must see it.
 REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
-DEDUCTION = rf"advance|\bless\b|deposit|{REDUCTION}"
+DEDUCTION = rf"advance|\bless\b|deposit|refund|\breturn(?:s|ed)?\b|{REDUCTION}"
+# "Private room 3 days" prints the length of the stay but no daily rate.
+STAY_DAYS = r"(?<![\d.])([1-9]\d?)\s*(?:days?|nights?)\b"
 SUBTOTAL = r"taxable|carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"

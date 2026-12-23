@@ -76,6 +76,11 @@ def test_chat_survives_a_dead_model(claim, monkeypatch):
         ("Why was the payout reduced?", "Largest deduction"),
         ("Why is the payable amount so low?", "Largest deduction"),
         ("What is the biggest deduction?", "Largest deduction"),
+        ("How is the payable amount calculated?", "Proposal: "),
+        ("Why was 2,200 deducted?", "Nursing"),
+        ("Why was 2,201 deducted?", "couldn't find"),
+        ("How much was billed for the MRI?", "couldn't find"),
+        ("How much was billed in total?", "Printed ₹"),
         ("What is the patient's blood group?", "couldn't find"),
     ],
 )
