@@ -1,10 +1,14 @@
 """What the seventh blind exam taught. Every bill here is invented again."""
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import clauses, config, vision
 from app.combine import combine
+from app.database import SessionFactory, create_tables
 from app.extract import CONTRADICTED, parse
+from app.main import app
+from app.models import EvalJob, new_job_id
 from app.readings import outvoted
 from app.rules import adjudicate
 from app.vocabulary import expense
@@ -231,3 +235,16 @@ def test_rows_that_all_multiply_out_clear_a_misread_rate(rate, sure):
     ]
     vision.merge(doc, dict(kind="bill", lines=lines, total=7000))
     assert (CONTRADICTED not in doc["issues"]) is sure
+
+
+def test_the_officer_sees_which_policy_item_a_small_expense_was_matched_to(monkeypatch):
+    result, _, trace, _ = judge(monkeypatch, "covered", "consumables", "yes")
+    create_tables()
+    key = new_job_id()
+    job = dict(id=key, fingerprint=key, claim_id="SEVEN", policy_number="SEVEN", file_urls=[])
+    trace |= dict(docs=documents(BILL, SUMMARY), times={})
+    with SessionFactory.begin() as session:
+        session.add(EvalJob(**job, channel="desk", status="ready", result=result, trace=trace))
+    page = TestClient(app, base_url="http://127.0.0.1").get(f"/review/{key}").text
+    assert "Matched to “consumables” in the policy" in page
+    assert "Needs your confirmation" not in page
