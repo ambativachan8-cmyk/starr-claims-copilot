@@ -12,7 +12,7 @@ LABELS = {
     "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?|d/?x|imp(?:ression)?",
     "procedure": r"rx (?:done|given)|(?:procedure|surgery|operation)(?: done| performed)?(?:\s*/\s*(?:procedure|(?:line of )?treatment))?|treatment given",
     "history": r"history",
-    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|#)|(?:bill|invoice)(?=\s+[a-z]{2,}[-/][\w/-]*\d)",
+    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|serial(?: no\b\.?)?|#)|(?:bill|invoice)(?=\s+[a-z]{2,}[-/][\w/-]*\d)",
     "dob": r"date of birth|d\.?o\.?b\b\.?",
     "policy": r"policy(?:\s*(?:number|no\b\.?))?",
     "plan": r"plan",
@@ -38,7 +38,8 @@ PAGE_KINDS = [
     ),
     (
         "discharge",
-        rf"{SUMMARY_TITLE}|diagnosis\s*:",
+        # The title may be white on a dark band that OCR could not read.
+        rf"{SUMMARY_TITLE}|diagnosis\s*:|condition (?:at|on) discharge|hospital course",
     ),
     ("id", r"sum insured|member id|starr health insurance"),
     ("other", r"laboratory|\blab\b|diagnostics lab|reference range|haemoglobin"),
@@ -173,6 +174,7 @@ LABEL_WORDS = [
     "diagnosis",
     "discharge",
     "patient",
+    "performed",
     "procedure",
 ]
 

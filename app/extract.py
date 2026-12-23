@@ -72,7 +72,8 @@ NAME_AND_AGE = re.compile(
     re.I,
 )
 PLAIN_LABEL = re.compile(rf"\W*({NO_COLON_NEEDED})(?=[\W_])", re.I)
-AMOUNT = r"(?:\d{1,3}(?:, ?\d{2,3})+|\d+)(?:\s?[.,]\s?\d{2}(?!\d))?"
+# 1,20,000 or 120,000. The two amounts in "10,975, 10,975" are not one number.
+AMOUNT = r"(?:\d{1,3}(?:, ?\d{2})*, ?\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\s?[.,]\s?\d{2}(?!,?\d))?"
 # OCR knows no rupee sign and reads it as "%", "®" or "€".
 RUPEE = r"(?:rs\.?|inr|[₹%®€])"
 MONEY_ROW = re.compile(
@@ -82,7 +83,7 @@ MONEY_ROW = re.compile(
 TABLE_HEADING = r"\b(?:service|rendered|particulars|description|amount|debit|balance)\b"
 BARE_NUMBER = r"No[.:]*\s+([A-Z]{2,}[-/][\w/-]*\d[\w/-]*)"
 # "4 x 5,000" at the start of a row, and a charge followed by the balance of a ledger.
-QUANTITY_UNDER = re.compile(rf"\W*(\d{{1,3}})\s?[x×]\s?({AMOUNT})(?=\s|$)", re.I)
+QUANTITY_UNDER = re.compile(rf"\W*(\d{{1,3}})\s?[x×]\s?({AMOUNT})(?=,?\s|$)", re.I)
 CHARGE_AND_BALANCE = re.compile(rf"(?<![\w,.])({AMOUNT})[\s|=_-]+({AMOUNT})\W*$")
 # The same amount standing alone in its own column.
 MONEY_CELL = re.compile(rf"(?:{RUPEE}\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
@@ -92,6 +93,7 @@ SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
 REPAIRED = "Confirm the amount corrected to make the bill add up"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
+CONTINUED = r"\bcont(?:d|inued)?\b\W*(?:on|to|from)\W+(?:page|sheet|next)\b"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
 # OCR can split one bill number, as in "SUN/2026/ 91722" or "KIMS-IP-88 136". Its first
@@ -201,12 +203,16 @@ def side_values(row):
         field, words = match and match.lastgroup, []
 
 
-def boxed_values(rows, index):
+def boxed_values(rows, index, kind):
     """A boxed form prints each label above its value. Match the two by left edge.
     A side panel shares its rows with the table beside it, so look a few rows down."""
     row = rows[index]
     for left, label, _ in row.get("cells", []):
-        match = ANY_LABEL.fullmatch(label.strip(" |_"))
+        label = label.strip(" |_")
+        match = ANY_LABEL.fullmatch(label)
+        if not match and kind == "discharge":
+            # "Final Ciagnosis". On a bill, "Diagnostics" is an expense and not this label.
+            match = ANY_LABEL.fullmatch(repair(label, LABEL_WORDS))
         if not match or not match.lastgroup:
             continue
         for lower, below in enumerate(rows[index + 1 : index + 4], index + 1):
@@ -282,7 +288,7 @@ def parse(rows, page):
         found = list(labelled_values(text))
         if match := NAME_AND_AGE.match(text):
             found += [("patient_name", match[1]), ("age", match[2])]
-        found += [*side_values(row), *boxed_values(rows, index)]
+        found += [*side_values(row), *boxed_values(rows, index, kind)]
         if kind == "bill" and index < 10:
             # "No. PVH-IP/10447" alone in a corner of the heading is the bill's own number.
             cells = [re.fullmatch(BARE_NUMBER, c[1].strip(" |")) for c in row.get("cells", [])]
@@ -301,6 +307,8 @@ def parse(rows, page):
             if value:
                 place = dict(source, row=line[0]) if line else source
                 doc["observations"].setdefault(field, dict(value=value, **place))
+        if row.get("panel"):
+            continue  # "Rate per day Rs. 9,500" beside the table is no charge.
         if kind == "bill" and "total" not in doc:
             in_table = read_bill_row(doc, text, source, in_table)
         elif kind == "bill" and (money := MONEY_ROW.match(text)):
@@ -569,7 +577,7 @@ def read_bill_row(doc, text, source, in_table):
         re.I,
     ):
         return True
-    if re.search(PAGE_OF, text, re.I):
+    if re.search(f"{PAGE_OF}|{CONTINUED}", text, re.I):
         return in_table
     if QUANTITY_UNDER.match(text):
         return quantity_under(doc, text, source)
@@ -588,6 +596,8 @@ def read_bill_row(doc, text, source, in_table):
             )
         return True  # Only a table has subtotals, even when its heading was unreadable.
     # A total row may repeat its amount under Gross, Discount and Net columns.
+    # The leader before it can end in a scrap, as in "AMOUNT BILLED ~ : : we Rs. 9,000".
+    label = re.sub(r"(?:\s+[^\w\s]+){2,}\s+\w{1,2}$", "", label)
     words = re.sub(r"[\s\d.,]+$", "", label)
     known = expense(label) != "unknown"
     # Whatever its name, a row equal to everything above it is a total, not an expense.
@@ -701,7 +711,8 @@ def settled(doc):
         # A diagnosis has no checksum, so ask OCR how sure it was.
         return confidence(doc, "diagnosis") >= 88 and not doc["issues"]
     # A page that prints no subtotal can only be tested after its bill is joined.
-    joined_later = doc.get("pages", 1) > 1 and not {"brought", "total"} & doc.keys()
+    joined_later = doc.get("part", 1) < doc.get("pages", 1)
+    joined_later = joined_later and not {"brought", "total"} & doc.keys()
     balanced = doc.get("total") and not mismatch(doc)
     return bool(doc["lines"] and not doc["issues"] and (balanced or joined_later))
 
@@ -775,7 +786,13 @@ def has_figure(text, amount):
 def vote(doc, attempts):
     """Let readings that found the same rows vote on each amount. A misread digit loses,
     and paise that differ between readings are speckle. A forged total still disagrees."""
-    peers = [amounts for amounts in attempts if len(amounts) == len(doc["lines"]) + 1]
+    ours = amounts(doc)
+    peers = [
+        seen
+        for seen in attempts
+        # A row lost above and a scrap gained below keep the length and move every amount.
+        if len(seen) == len(ours) and sum(a == b for a, b in zip(ours, seen)) * 2 >= len(ours)
+    ]
     proven = balancing(peers)
     if not proven and doc["lines"] and re.match(TAX_ROW, doc["lines"][-1]["label"], re.I):
         # The rows of a tax invoice often include the tax that is summed up below them.
@@ -787,7 +804,7 @@ def vote(doc, attempts):
             line["amount"] = amount
     else:
         for index, line in enumerate(doc["lines"]):
-            seen = [amounts[index] for amounts in peers]
+            seen = [peer[index] for peer in peers]
             rupees = Counter(int(amount) for amount in seen).most_common(1)[0][0]
             exact = {amount for amount in seen if int(amount) == rupees}
             line["amount"] = exact.pop() if len(exact) == 1 else float(rupees)
@@ -796,13 +813,76 @@ def vote(doc, attempts):
         doc["issues"] = [i for i in doc["issues"] if not i.startswith("Fractional")]
 
 
-def heading_number(image):
-    """A tall hospital name on the left makes OCR lose the small lines on its right, where the
-    bill number stands. Read the right half of the heading alone. A smudged row is no use."""
-    from app.pages import read_part
+def restore_row(doc, reads):
+    """OCR can lose one row of a bill. When another reading of the page saw a row of exactly
+    the missing amount, put it back and let an officer confirm it."""
+    if "total" not in doc or not doc["lines"] or not mismatch(doc):
+        return
+    missing = doc["total"]["amount"] - float(line_sum(doc)) - doc.get("brought", 0)
+    for read, _ in reads:
+        rows = [line for line in read["lines"] if line["amount"] == missing]
+        known = [line for line in rows if expense(line["label"]) != "unknown"]
+        # As often as we have it already, it is no lost row and the total may be forged.
+        if known and amounts(read)[:-1].count(missing) > amounts(doc)[:-1].count(missing):
+            place = dict(page=doc["page"], row=doc["total"]["row"])
+            doc["lines"].append(dict(label=known[0]["label"], amount=missing, **place))
+            doc["issues"].append(REPAIRED)
+            return
 
-    height, width = image.shape
-    for row in read_part(image[: height // 4, width // 2 :]):
+
+# One misread digit in any of these makes another date, another person or another bill.
+EXACT = ("admission_date", "discharge_date", "dob", "age", "bill_number", "policy")
+
+
+def fact_votes(field, reads):
+    found = [read["observations"].get(field) for read, _ in reads]
+    return Counter(item["value"] for item in found if item)
+
+
+def agreed(reads):
+    """Every exact fact has the same value in more than half of the readings that found it."""
+    votes = [fact_votes(field, reads) for field in EXACT]
+    return all(max(v.values()) * 2 > v.total() for v in votes if v)
+
+
+def side_panel(rows):
+    """Some bills print the patient's details in a panel beside the table. Return where to cut
+    and whether the panel is on the right, or None. Three labels stacked at one left edge, each
+    with its value below it, are a panel."""
+    height = statistics.median(row["h"] for row in rows)
+    cells = [cell for row in rows for cell in row.get("cells", [])]
+    labels = [left for left, text, _ in cells if ANY_LABEL.fullmatch(text.strip(" |_"))]
+    for edge in labels:
+        column = [text.strip(" |_") for left, text, _ in cells if abs(left - edge) <= height]
+        named = [bool(ANY_LABEL.fullmatch(text)) for text in column]
+        if sum(label and not below for label, below in zip(named, named[1:])) < 3:
+            continue
+        if edge > max(right for *_, right in cells) / 2:
+            return int(edge - height), True
+        # The table beside it starts where many rows share one left edge.
+        beyond = sorted(left for left, *_ in cells if left > edge + 3 * height)
+        for left in beyond:
+            if sum(0 <= other - left <= height for other in beyond) > 3:
+                return int(left - height / 2), False
+    return None
+
+
+def read_beside_panel(jpeg, cut, on_the_right):
+    """Rows of a panel and a table do not line up, so OCR mixes them. Read each part alone,
+    the table first."""
+    from app.pages import read_sides
+
+    left, right = read_sides(jpeg, cut)
+    table, panel = (left, right) if on_the_right else (right, left)
+    return table + [dict(row, panel=True) for row in panel]
+
+
+def heading_number(jpeg):
+    """A tall hospital name on the left makes OCR lose the small lines on its right, where the
+    bill number stands. Read that corner alone. A smudged row is no use."""
+    from app.pages import read_corner
+
+    for row in read_corner(jpeg):
         text = row["text"].strip(" |")
         bare = re.fullmatch(BARE_NUMBER, text)
         found = dict(labelled_values(text)).get("bill_number", "")
@@ -812,20 +892,15 @@ def heading_number(image):
     return None
 
 
-def read_document(image, page):
-    """Read once. Re-read at other sizes only when a needed fact is missing or the bill
-    does not add up. A forged total never adds up, so it survives as evidence."""
-    from app.pages import read_page
-
-    rows, jpeg = read_page(image)
-    doc = parse(rows, page)
-    if doc["kind"] not in NEEDED or complete(doc):
-        return doc, jpeg
+def other_readings(image, page, doc, jpeg):
+    """Read the page in other ways. Erasing ruled lines helps boxed forms but can thin blurred
+    letters. Unerased dots can read as extra rows, so that reading must be complete by itself."""
     import cv2
 
-    reads = [(doc, jpeg)]
-    # Erasing ruled lines helps boxed forms but can thin blurred letters. Unerased dots
-    # can read as extra rows, so that reading counts only when it is complete by itself.
+    from app.pages import read_page
+
+    if doc["kind"] == "bill" and (panel := side_panel(doc["rows"])):
+        yield parse(read_beside_panel(jpeg, *panel), page), jpeg, True
     for scale, erase in (
         (0.86, True),
         (1.0, False),
@@ -836,11 +911,24 @@ def read_document(image, page):
         (0.86, False),
     ):
         rows, jpeg = read_page(cv2.resize(image, None, fx=scale, fy=scale), erase)
-        again = parse(rows, page)
-        if again["kind"] != doc["kind"] or not (erase or complete(again)):
+        yield parse(rows, page), jpeg, erase
+
+
+def read_document(image, page):
+    """Read once. Read again in other ways only when a needed fact is missing, the bill does
+    not add up or two readings disagree. A forged total never adds up, so it survives."""
+    from app.pages import read_page
+
+    rows, jpeg = read_page(image)
+    doc = parse(rows, page)
+    if doc["kind"] not in NEEDED or complete(doc):
+        return doc, jpeg
+    reads = [(doc, jpeg)]
+    for again, picture, erased in other_readings(image, page, doc, jpeg):
+        if again["kind"] != doc["kind"] or not (erased or complete(again)):
             continue
-        reads.append((again, jpeg))
-        if complete(again):
+        reads.append((again, picture))
+        if complete(again) and agreed(reads):
             break
     attempts = [amounts(read) for read, _ in reads]
     if not complete(reads[-1][0]):
@@ -862,12 +950,16 @@ def read_document(image, page):
             )
         )
     doc, jpeg = reads[-1]
+    for field, item in doc["observations"].items():
+        if field in EXACT:
+            votes = fact_votes(field, reads)
+            item["value"] = max(votes, key=lambda value: (votes[value], value == item["value"]))
     if doc["kind"] == "bill":
         doc["reads"] = attempts
-        if "bill_number" not in doc["observations"] and (found := heading_number(image)):
+        restore_row(doc, reads)
+        if "bill_number" not in doc["observations"] and (found := heading_number(jpeg)):
             value, row = found
-            # Point the officer at the whole heading, because this row came from a part of it.
-            doc["rows"].append(dict(row, y=0, h=max(r["y"] for r in doc["rows"][:3]), cells=[]))
+            doc["rows"].append(row)
             place = dict(page=page, row=len(doc["rows"]) - 1)
             doc["observations"]["bill_number"] = dict(value=value, **place)
     # What OCR saw at the other sizes still counts as seen when a model reads the page.
