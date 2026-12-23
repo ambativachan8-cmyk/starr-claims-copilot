@@ -114,7 +114,7 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Stop the installer when the sandbox refuses its login. Without it every claim goes to an officer.
 - Move the pilot into a [rollout plan](docs/ROLLOUT.md) with five days, owners and risks.
 
-**Built after that release.** Live since 23 December as build `1bcf5f2`.
+**Built after that release.** Went live on 23 December as build `1bcf5f2`.
 
 - Read every limit, percentage, age and wait from the policy PDF, and stop on wording the rules do not know. A co-pay that starts at 70 had been charged to a 67-year-old.
 - Run a claim again when the policy PDF changes. The old answer used to be replayed.
@@ -201,7 +201,9 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Never let one rare misread digit prove a forged total. Most readings must agree with the amount, and the second reader's objection now reaches an officer.
 - Accept a discount printed in its own row when the row proves it.
 - Treat a companion's bed as an attendant charge, not as the patient's room.
+- Answer both parts of a question such as "Why was nursing reduced, and did the patient have surgery?". The desk had answered the first and said nothing about the second.
+- Split the four longest functions into named steps. All 356 practice results stayed identical.
 
 ## M7 · Pending
 
-The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 19:05 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 20:33 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

@@ -2,7 +2,7 @@
 
 An officer can open a recommendation, select a bill line, see the highlighted scan, follow the policy clause and record a reasoned decision. A discrepancy stops automatic approval while preserving the estimated amount. Synthetic competition data only.
 
-**Live desk** • <https://starr.34-93-14-134.sslip.io>, on one server in Mumbai since 22 Dec 2026, now build `1bcf5f2`. Every desk page needs a login. The reviewer login will be listed here. None is published yet. [Health check](https://starr.34-93-14-134.sslip.io/health) answers without one.
+**Live desk** • <https://starr.34-93-14-134.sslip.io>, on one server in Mumbai since 22 Dec 2026. [EVIDENCE.md](EVIDENCE.md) names the running build. Every desk page needs a login. The reviewer login will be listed here. None is published yet. [Health check](https://starr.34-93-14-134.sslip.io/health) answers without one.
 
 ![A claim on the desk. The officer clicked Room rent, and that row is marked on the scanned bill](docs/review.jpg)
 

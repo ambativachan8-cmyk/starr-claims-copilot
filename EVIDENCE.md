@@ -128,7 +128,7 @@ Measured on 23 Dec IST on the 4-core server in Mumbai, with the hosted model and
 |---|---:|---:|---:|---:|---:|---:|
 | `e0185d0`, three runs | 12/12 | 11/12 | 12/12 | 59/60 | 9.4 to 10.9 | 20.0 |
 | With the fix below, one run | 12/12 | 12/12 | 12/12 | 60/60 | 10.3 | 16.1 |
-| `1bcf5f2`, now live, while an exam shared the processor | 12/12 | 12/12 | 12/12 | 60/60 | 12.8 | 16.1 |
+| `1bcf5f2`, live until 23 Dec, 17:26, while an exam shared the processor | 12/12 | 12/12 | 12/12 | 60/60 | 12.8 | 16.1 |
 
 The miss was serious. Two photos of one bill were counted as two bills, and the claim was approved for ₹181,600 instead of ₹90,800. The server's page reader saw an extra stroke in one bill number, and the laptop's did not. No local test could have shown it. [The change log](CHANGELOG.md) describes the fix.
 
