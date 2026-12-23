@@ -6,7 +6,7 @@ import pytest
 from app.combine import combine
 from app.extract import REPAIRED
 from app.readings import repair_digit
-from app.rules import adjudicate
+from app.rules import MIXED_ROOMS, adjudicate
 from scripts.sample_policy import policy
 from tests.test_rules import MEMBER, SUMMARY, documents
 
@@ -105,7 +105,7 @@ def test_a_ledger_room_is_priced_by_the_day():
     moved = LEDGER.format("Private room", "General ward", "2,000", "13,000", "14,000", "14,000")
     decision, _, flags, issues = settle(HEAD + moved)
     assert (decision, flags) == ("query", [])
-    assert "Verify room details or multiple stays. The amount shown is before any room limit" in issues
+    assert MIXED_ROOMS in issues
     # One row can also hold the whole stay.
     stay = "Private room 2 days 16,000 16,000\nNursing 1,000 17,000\nMedicines 2,000 19,000\n"
     assert settle(HEAD + stay + "TOTAL 19,000.00")[:2] == ("partial", 10000 + 625 + 2000)

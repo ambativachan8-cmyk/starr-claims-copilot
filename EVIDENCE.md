@@ -320,6 +320,26 @@ The lookup runs beside page reading, so the steps add up to more than the whole.
 - Metered fees are ₹0 per claim with the local model. With the hosted one they were ₹0.11 on practice claims and ₹0.17 on the server. The server costs [about $119 for 40 days](docs/HOSTING.md#1-the-server) before tax, by estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
 - One laptop, one run at a time. This is not a capacity test.
 
+## Money cases worked by hand
+
+An agent that had not seen our work read the three policies and worked 37 hard cases out by hand: co-pay birthdays, waiting periods to the day, two eyes, intensive care, ceilings and rounding. Build `8cd1d6a` matched 26. These are the other 11. After the fixes 30 match in full. That second figure is a check of the fixes, not an unseen score.
+
+| Case | Before | By hand | Verdict | Now |
+|---|---:|---:|---|---:|
+| Implant (OT) | 70,000 | 1,10,000 | Our fault. §4.2 cuts linked fees, not goods | 1,10,000 |
+| Knee implant, TKR surgery | 90,000 | 1,50,000 | Our fault, same cause | 1,50,000 |
+| Blood test before surgery | 33,000 | 36,000 | Our fault, same cause | 36,000 |
+| Both eyes ill, right eye operated | query, 80,000 | query, 40,000 | Our fault. The amount allowed two eyes | query, 40,000 |
+| The same claim again | query, 80,000 | partial, 40,000 | The reviewer's two answers differ. We keep the query, because the page may leave out the second eye | query, 40,000 |
+| Intensive care, then a ward above its limit | query, 1,11,000 | 94,000 to 1,02,000 | Our fault. The ward was not held to its limit | query, 1,02,000 |
+| GST on the room | query, 30,000 | query, about 17,500 | Our fault. The tax was taken for a second room. No clause covers tax, so it is held back | query, 17,000 |
+| Bone broken by cancer on day 5 | approve, 54,000 | query, 0 | Our fault. It is an illness, and §3.1 excludes it | reject, 0 |
+| Discount under the bill | query, 17,000 | query, no amount given | No fault. An officer checks the discount | unchanged |
+| Senior, 3,35,000 against 2,00,000 insured | 1,60,000 | 2,00,000 | Policy unclear | unchanged, with a note |
+| Senior, 2,20,000 against 2,00,000 insured | 1,60,000 | 1,76,000 | Policy unclear | unchanged, with a note |
+
+The last two turn on whether the sum insured applies before or after the co-pay. §6.1 takes the co-pay "after all other deductions and sub-limits", and §1.3 calls the sum insured "the maximum amount payable". We apply the ceiling first, as the reviewer also did in a third case. None of our claims reaches its sum insured, so no label settles it. The desk now shows the officer the other amount too.
+
 ## Rubric
 
 | Row | Observed evidence | Open risk |
@@ -331,7 +351,7 @@ The lookup runs beside page reading, so the steps add up to more than the whole.
 | M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. The evaluator login passed 12 steps on the server on 23 Dec: upload, ledger, decision, sending, and a refusal at each door to the officers' claims. | The evaluator login is not switched on at the public desk yet. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. On 23 Dec a throwaway copy of the desk on the server sent two invented decisions to the real sandbox. Five clicks at once sent one decision. In the second run we also deleted our receipt, and sending again returned the same reference number. | Faults of the real sandbox cannot be ordered, so expiry, busy and crash cases are proven against a stand-in. |
 | M7 · 12 | Waiting for the change. | The full request was not on the portal on 23 Dec at 19:05. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 670 tests, all passing on Linux on the server. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 682 tests, all passing on Linux on the server. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, a rerun on the server gave 3/4 amounts and 18/20 fields, with all four sent to an officer to confirm. The fourth, in Devanagari digits, is misread and stops. It took a median of 17.9 s and at most ₹0.86 a claim. On 18 fresh simulated pages (23 Dec, one bill each, amounts drawn at random) the current reader got 56 of 67 Hindi amounts, 5 of 12 whole Hindi bills, all 24 Hindi dates and 34 of 36 English amounts. Every bill it got wrong was held for an officer, and none raised a fraud flag. Real handwriting is not measured. |
 
 ## How to repeat this

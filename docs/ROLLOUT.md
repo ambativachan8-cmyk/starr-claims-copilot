@@ -14,6 +14,7 @@ completeness check, reading, policy lookup, rework, decision and core posting se
 | Question | Ask | What the answer could change |
 |---|---|---|
 | When is a short payment still an approval? How are paise handled? What proves day care? | Claims operations | The [approval line](../ARCHITECTURE.md#the-approval-line), rounding and same-day stays |
+| Does the sum insured limit a claim before or after the co-pay? We apply it before | Policy administration | A senior's ₹2,20,000 claim against ₹2,00,000 insured pays ₹1,60,000 today and ₹1,76,000 the other way |
 | Which document proves an accident? We read the diagnosis and the history line on the discharge summary | Medical team | Which claims skip the 30-day wait |
 | How do we check continuous cover, earlier use of the sum insured, admission against start of illness, number of eyes and missing annexures? | Policy administration | New core lookups. Earlier use of the sum insured is not deducted today |
 | Which timestamp starts the regulator's clock, and which receipt closes the claim? | Compliance | How turnaround is measured |

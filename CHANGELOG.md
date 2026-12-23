@@ -210,7 +210,10 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 **An independent review.** An agent that had not seen our work worked 37 hard claims out by hand and compared them with the rules.
 
 - Pay an implant or a test in full when its row also names the theatre or the operation, as in "Implant (OT)". It had been reduced with the room, without asking anyone.
-- Say that the amount is before any room limit when a stay in several rooms goes to an officer.
+- Hold each room to its own limit when a stay in several rooms goes to an officer. The amount shown had been the full bill.
+- Do not take "GST on room" for a second room.
+- Show one cataract limit when the procedure names one eye. An officer still checks.
+- Show the other amount when the order of the sum insured and the co-pay changes the payment.
 - Stop treating a fracture caused by disease as an accident.
 - Look again at a handwritten bill that does not add up, in larger parts. The new reading counts only when it adds up to the total seen before.
 - Remove the PostgreSQL driver, which nothing used, and a second way to run the desk locally.

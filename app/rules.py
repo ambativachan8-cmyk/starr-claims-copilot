@@ -37,6 +37,10 @@ def odd_days(days, nights, cut, rooms=1):
         return f"Check the room days: {days} billed for a stay of {nights} nights"
 
 
+# Each room is held to its own limit, but which cut nursing and doctors take is unclear.
+MIXED_ROOMS = "Verify room details or multiple stays. Linked fees are shown without a cut"
+
+
 def room_ratio(bundle, daily, icu_daily):
     """Return (daily limit, share of linked fees payable, what to verify)."""
     rents = [line for line in bundle["lines"] if expense(line["label"]) == "room"]
@@ -74,11 +78,7 @@ def room_ratio(bundle, daily, icu_daily):
     billed = [line["amount"] for line in rents]
     mixed = len(names) > 1 and min(billed) < max(billed) > daily
     if len(bundle["rooms"]) != 1 or len(wards) > 1 or len(stays) > 1 or mixed:
-        return (
-            daily,
-            F(1),
-            "Verify room details or multiple stays. The amount shown is before any room limit",
-        )
+        return daily, F(1), MIXED_ROOMS
     room, warning = bundle["rooms"][0], None
     rent = sum(F(str(line["amount"])) for line in rents)
     if room["icu"]:
@@ -158,6 +158,12 @@ def price_line(line, kind, advice, denied, member, terms, cut):
         reason, amount, codes = "Excluded item", F(0), ["5.1"]
     elif kind == "unknown":
         reason, amount, codes = "Verify coverage before payment", F(0), ["7.2"]
+    elif kind == "room" and cut["mixed"] and "rate" in line:
+        allowed = cut["limits"][bool(re.search(ICU, line["label"], re.I))]
+        rate = F(str(line["rate"]))
+        if rate > allowed:
+            amount, codes = F(rounded(amount * allowed / rate)), ["4.1"]
+            reason = f"Billed at {rupees(rate)} a day, plan allows {rupees(allowed)}"
     elif kind in ("room", "linked") and cut["ratio"] < 1:
         amount = F(rounded(amount * cut["ratio"]))
         codes = ["4.1"] if kind == "room" else ["4.1", "4.2"]
@@ -184,14 +190,17 @@ def cataract_limit(bundle, terms, insured, care, claimed):
     if "cataract" not in terms or not re.search(CATARACT, clinical, re.I):
         return None, 0, None
     limit = allowance(terms["cataract"], insured)
-    eyes = 2 if re.search(BOTH_EYES, clinical, re.I) else 1
     given = re.sub(HEDGED, " ", clinical, flags=re.I)
     # "Bilateral cataract" is a disease. Only the procedure says what was operated.
     done = bundle["chosen"].get("procedure", {}).get("value") or "cataract"
-    both_done = re.search(BOTH_EYES, re.sub(HEDGED, " ", done, flags=re.I), re.I)
+    certain = re.sub(HEDGED, " ", done, flags=re.I)
+    both_done = re.search(BOTH_EYES, certain, re.I)
+    both_ill = re.search(BOTH_EYES, clinical, re.I)
+    one_done = not both_done and re.search(r"\b(?:left|right|lt|rt)\b", certain, re.I)
+    eyes = 2 if both_ill and not one_done else 1
     doubt = None
     if claimed > limit:
-        if eyes == 2 and not both_done or not re.search(CATARACT, given, re.I):
+        if both_ill and not both_done or not re.search(CATARACT, given, re.I):
             doubt = "Check clause 4.3: which eyes were operated in this stay"
         elif care is not None and "3.2" not in care or not re.search(EYE_SURGERY, done, re.I):
             doubt = "Check clause 4.3: this stay may not be for the cataract"
@@ -260,10 +269,17 @@ def adjudicate(bundle, member, policy, reading=None):
         allowance(terms[key], insured) if key in terms else UNKNOWN_LIMIT
         for key in ("room", "icu")
     )
+    limits = (daily, icu_daily)
     daily, ratio, warning = room_ratio(bundle, daily, icu_daily)
     if warning:
         issues.append(warning)
-    cut = dict(daily=daily, ratio=ratio, rate=F(str(rooms[0]["rate"])) if ratio < 1 else None)
+    cut = dict(
+        daily=daily,
+        ratio=ratio,
+        rate=F(str(rooms[0]["rate"])) if ratio < 1 else None,
+        mixed=warning == MIXED_ROOMS,
+        limits=limits,
+    )
 
     lines = []
     for line in bundle["lines"]:
@@ -301,6 +317,7 @@ def adjudicate(bundle, member, policy, reading=None):
         issues.append(doubt)
     if limit is not None and remaining > limit:
         apply("4.3", f"Cataract cap × {eyes} eye(s)", limit)
+    notes, uncapped = list(bundle["notes"]), remaining
     if remaining > insured:
         apply("1.3", "Sum insured, before prior utilisation", F(insured))
     percent = copay_at(age, terms)
@@ -308,7 +325,14 @@ def adjudicate(bundle, member, policy, reading=None):
         if steps and not terms["copay_last"]:
             issues.append("Check clause 6.1: is the co-pay taken before or after the cap?")
         label = f"Co-pay {percent}% at age {'unknown' if age is None else age}"
-        apply("6.1", label, remaining * (100 - F(str(percent))) / 100)
+        share = (100 - F(str(percent))) / 100
+        apply("6.1", label, remaining * share)
+        if uncapped > insured:
+            other = rupees(rounded(min(F(insured), uncapped * share)))
+            notes.append(
+                "The sum insured is applied before the co-pay, because §6.1 comes after all "
+                f"other deductions. If §1.3 were applied last, the payable would be {other}"
+            )
     share_out(lines, steps, subtotal, remaining)
     amount = rounded(remaining)
 
@@ -330,7 +354,7 @@ def adjudicate(bundle, member, policy, reading=None):
         lines=lines,
         steps=steps,
         issues=issues,
-        notes=bundle["notes"],
+        notes=notes,
         why=why,
         interpretation=reading,
         age=age,

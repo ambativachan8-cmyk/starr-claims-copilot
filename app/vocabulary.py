@@ -75,6 +75,8 @@ EXCLUDED_ITEMS = {
     "cosmetic charges": r"cosmetic(?! surg)",
 }
 THEATRE = r"surg|theatre|operat|\bo\.?t\b"
+STAFF = r"surgeon|doctor|\bfees?\b|nurs|visit|consult|ana?esthe"
+GOODS = r"\b(?:implants?|blood tests?|x-?rays?|investigations?|lab(?:oratory)?(?: tests?)?|diagnostics?)\b"
 # Policy treatment of an expense. Order matters: "diet charges for attendant" is not food
 # therapy and "operation room" is not a bed.
 EXPENSES = [
@@ -85,11 +87,13 @@ EXPENSES = [
     ),
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     # An implant or a test stays itself where the line also says when or where it was used, as
-    # in "Implant (OT)". The work comes first in "OT charges for implant".
+    # in "Implant (OT)" and "Pre-surgery investigations". "OT charges for implant" is the work,
+    # and a line that names both, as in "Implant and surgery", is not taken apart here.
     (
         "covered",
-        rf"^(?!.*(?:surgeon|doctor|\bfees?\b|nurs|visit|consult|ana?esthe))(?:(?!{THEATRE}).)*"
-        rf"(?:\bimplants?|\bblood tests?|\bx-?rays?)\b(?!\s+(?:{THEATRE}|remov|fix|insert))",
+        rf"^(?!.*(?:{STAFF}|\band\b|&|\+|\bwith\b|\bincl))"
+        rf"(?:(?:(?!{THEATRE}).)*{GOODS}(?![\s/]+(?:{THEATRE}|remov|fix|insert))"
+        rf"|\W*(?:pre|post)?\W*(?:{THEATRE})\w*\W*(?:theatre)?\W*{GOODS}\W*$)",
     ),
     (
         "linked",
@@ -108,7 +112,8 @@ EXPENSES = [
     # A bill may name only the category, as in "Semi-private 4 x 5,000".
     (
         "room",
-        rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}|^\W*(?:(?:semi\W?)?private|deluxe|twin\W?sharing)\W*$",
+        # "GST on room rent" is a tax, and no clause here says who pays it.
+        rf"^(?!(?:\W|\d)*(?:[csui]{{0,2}}gst|tax)\b).*(?:\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}|^\W*(?:(?:semi\W?)?private|deluxe|twin\W?sharing)\W*$)",
     ),
 ]
 
