@@ -397,7 +397,7 @@ def action(
             + f"{mode} proposal · {decision} · {rupees(amount)} · {reason.strip()}",
             request.state.officer,
         )
-    return RedirectResponse(f"/review/{key}", 303)
+    return RedirectResponse(f"/review/{key}#action", 303)
 
 
 @router.post("/review/{key}/sync")
@@ -438,4 +438,4 @@ def sync(request: Request, key: str):
         if not changed.rowcount:
             raise HTTPException(409, "Core write limit reached or already sent")
         log(session, job, "Requested core sync", request.state.officer)
-    return RedirectResponse(f"/review/{key}", 303)
+    return RedirectResponse(f"/review/{key}#action", 303)

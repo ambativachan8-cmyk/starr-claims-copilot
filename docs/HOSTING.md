@@ -12,7 +12,7 @@ carries on with rules only and asks again 30 seconds later. If Bedrock refuses t
 its time, the desk borrows a new one and repeats the call once. It uses the standard library,
 `httpx` and `defusedxml`, all here already. AWS's `botocore` gives the same signature but is a 17 MB install with its own error types.
 
-**Live since 22 December 2026** at <https://starr.34-93-14-134.sslip.io>, build `e0185d0`, with a
+**Live since 22 December 2026** at <https://starr.34-93-14-134.sslip.io>, build `1bcf5f2` since 23 December, with a
 certificate from Let's Encrypt. `/health` answers publicly and every desk page returns 401 without a
 login. SSH is reachable only through Google's IAP. Ports 22, 8011, 8080 and 2019 are closed from the
 internet.

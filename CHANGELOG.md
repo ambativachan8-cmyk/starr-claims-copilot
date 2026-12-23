@@ -114,7 +114,7 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Stop the installer when the sandbox refuses its login. Without it every claim goes to an officer.
 - Move the pilot into a [rollout plan](docs/ROLLOUT.md) with five days, owners and risks.
 
-**Built after that release. Not yet published or run on the server.**
+**Built after that release.** Live since 23 December as build `1bcf5f2`.
 
 - Read every limit, percentage, age and wait from the policy PDF, and stop on wording the rules do not know. A co-pay that starts at 70 had been charged to a 67-year-old.
 - Run a claim again when the policy PDF changes. The old answer used to be replayed.
@@ -150,6 +150,25 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Say that the claim has no evidence when an officer asks why an expense was cut that is not on the bill. The chat had answered with the largest deduction instead.
 - Tell browsers to use HTTPS only on a public desk.
 
+**A hunt for wrong payments.** An independent agent ran the desk on bills made to deceive it and reproduced ten faults. All ten are fixed.
+
+- A discount printed inside a row could be undone to make a forged total add up.
+- "1 x 5,000" printed beside a different amount is now a question.
+- Two rooms on a day-wise bill were averaged, which hid the one above the limit.
+- Two rooms without a daily rate were averaged too, and "3 days" in the room's name was ignored.
+- When an officer paid a claim, only copies that arrived later were flagged. Now every undecided copy is.
+- A claim held for a wrong name kept no invoice number. If an officer paid it anyway, its copy could be paid as well.
+- Invoices 1001 and 1101 with equal totals were taken for two photos of one bill.
+- A higher total further down the bill was ignored.
+- Refunds, discounts and a misread ledger row were called forgery. They are now a question.
+- "Insured / Patient:" was read as a patient called Insured, which accused an honest patient.
+
+**The officer's desk**
+
+- Answer "How is the payable amount calculated?" and "Why was 14,200 deducted?". Say there is no evidence when the named test was never billed.
+- Return to the decision after saving it. The page had jumped to the top.
+- `python -m scripts.demo` opens a desk with invented claims, for anyone without the claims pack.
+
 ## M7 · Pending
 
-The Scale portal announces a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 15:31 that day it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.

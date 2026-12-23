@@ -2,11 +2,27 @@
 
 An officer can open a recommendation, select a bill line, see the highlighted scan, follow the policy clause and record a reasoned decision. A discrepancy stops automatic approval while preserving the estimated amount. Synthetic competition data only.
 
-**Live desk** • <https://starr.34-93-14-134.sslip.io>, on one server in Mumbai since 22 Dec 2026. Every desk page needs a login. The reviewer login will be listed here. None is published yet. [Health check](https://starr.34-93-14-134.sslip.io/health) answers without one.
+**Live desk** • <https://starr.34-93-14-134.sslip.io>, on one server in Mumbai since 22 Dec 2026, now build `1bcf5f2`. Every desk page needs a login. The reviewer login will be listed here. None is published yet. [Health check](https://starr.34-93-14-134.sslip.io/health) answers without one.
 
-**Status on 23 Dec 2026** • Exercised on a laptop over HTTP with live sandbox lookups, then [hosted](docs/HOSTING.md). M7 waits for the 23 Dec release, 10 AM IST.
+![A claim on the desk. The officer clicked Room rent, and that row is marked on the scanned bill](docs/review.jpg)
+
+The patient, hospital and policy in this picture are invented.
+
+**Status on 23 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). M7 waits for the full change request. On 23 Dec the portal still showed only its one-line summary.
 
 [Architecture](ARCHITECTURE.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
+
+## Try it in two minutes
+
+This needs Python 3.14 and Tesseract, and no login, claims pack or model. It opens a desk on your computer with five invented claims and a stand-in for the core system.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m scripts.demo
+```
+
+On Linux or macOS use `.venv/bin/python`. Open <http://127.0.0.1:8030/>. You can accept or override a proposal, ask about it and send it. The stand-in core loses the first receipt, and the desk recovers without paying twice.
 
 ## Run from a fresh checkout
 
@@ -118,7 +134,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
 | M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
-| M7 | Expense and diagnosis words separated from the parser to ease the change | Change unlocks 23 Dec |
+| M7 | Expense and diagnosis words separated from the parser to ease the change | The full change request is not published yet |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Actual hosting bill. The [cost](docs/HOSTING.md#1-the-server) is an estimate |
 | Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI, and the desk is live in Mumbai with no stored AWS key. With the hosted model, Hindi print is read and an officer confirms it | Real Hindi handwriting |
 
@@ -134,6 +150,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 22 Dec | Claude Code ran Qwen3-VL on Bedrock Mumbai, then added the treatment check. Separate Claude agents wrote the keyless AWS link and attacked the treatment check. | Scored the same claims with and without the model. The attack proved six faults, each fixed with a test. The keyless link met a real server later that day. |
 | 22 Dec | Claude Code helped move the desk to a Google Cloud server in Mumbai. | On the server, AWS accepted the real Google token, Bedrock answered with the allowed model and refused another, and a discarded token was replaced at once. Hourly renewal and recovery after a reboot are not proven there yet. |
 | 23 Dec | Claude Code tested the live server, which approved one invented claim for twice its bill. It fixed that and the smaller gaps in the change log. Separate Claude agents attacked the spending limit, audited the entry against the scoring table and wrote the outage, officer desk and rollout changes. | Every fix has a test. The practice claims were run again before and after. |
-| 23 Dec | Claude Code made the rules read every limit from the policy PDF, and fixed the bill and Hindi faults of a sixth exam. Separate Claude agents wrote that exam and 67 policy rewordings without seeing the code, and a third reproduced 16 reliability and security faults, all now fixed. It then worked through every miss of the sixth exam. | First scores were recorded before any fix. The 278 practice claims were run again after each step. The reader changes of 23 December have not yet run on Linux or on the server. |
+| 23 Dec | Claude Code made the rules read every limit from the policy PDF, and fixed the bill and Hindi faults of a sixth exam. Separate Claude agents wrote that exam and 67 policy rewordings without seeing the code, and a third reproduced 16 reliability and security faults, all now fixed. It then worked through every miss of the sixth exam. | First scores were recorded before any fix. The 278 practice claims were run again after each step. |
+| 23 Dec | Claude Code updated the live server, broke the code on purpose to find missing tests, and walked through the desk in a browser. One Claude agent hunted for wrong payments and reproduced ten. Another graded the entry against the scoring table. | All ten are fixed, with answers worked out by hand in [the tests](tests/test_bill_traps.py). The newest code ran on the server in a throwaway copy, not on the live desk. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

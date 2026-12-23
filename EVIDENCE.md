@@ -1,6 +1,24 @@
 # Evidence register · 23 December 2026 IST
 
-**Scope** • Synthetic organizer data and the remote sandbox. [The live server](#on-the-live-server) has its own section. Everything else ran on one Windows laptop. No official hidden score is known. No points are claimed.
+**Scope** • Synthetic organizer data and the remote sandbox. No official hidden score is known. No points are claimed.
+
+| In short | Result |
+|---|---|
+| Organizer labels, on the live desk | 20/20 decisions and amounts, 100/100 fields |
+| Claims never seen before, organizer's style, two exams | 53/54 decisions |
+| Claims never seen before, unfamiliar hospital designs, three exams | 34/76 decisions. The rest went to an officer |
+| Wrong approvals on all 130 of those claims | 1, since fixed |
+| Live desk, 60 past claims | Median 7.2 s and ₹0.16 a claim |
+
+These rows count the three exams sealed until the code was frozen: 4, 5a and 6. Two earlier exams scored lower and are listed below. The exam claims were written by separate Claude agents. They and their answers stay outside this repository, so exam scores cannot be repeated from it. The tests, the policy checks, the Compose install and the demo can.
+
+### Builds
+
+| Build | Where it ran |
+|---|---|
+| `1bcf5f2` | On the live desk since 23 Dec, 15:46. All CI jobs passed |
+| `3909e57` | On the same server in a throwaway copy of the container, with the hosted model. Not on the live desk |
+| Older builds | Named beside each result. Results without a place ran on one Windows laptop |
 
 ## What we measured
 
@@ -54,7 +72,7 @@ These are regression results. The claims guided the fixes, so they say nothing a
 | First attempt, hosted model, on the server | 20/40 | 28/40 | 0 | 0 | 20 | 7 | 1 |
 | After fixes, no model, on the laptop | 29/40 | 35/40 | 0 | 0 | 11 | 0 | 1 |
 
-The offline run has no earlier claims on file, so the duplicate X6A24 was matched to X6A04 in a separate step. The other duplicate, X6A30, was missed because the first copy's invoice number could not be read. It still goes to an officer. In 7 of the 11 needless queries the proposed amount is already right. It has not been run again with the hosted model. None of the 278 practice claims changed its answer, and none of the 20 labelled ones is wrong.
+The offline run has no earlier claims on file, so the duplicate X6A24 was matched to X6A04 in a separate step. The other duplicate, X6A30, was missed because the first copy's invoice number could not be read. It still goes to an officer. In 7 of the 11 needless queries the proposed amount is already right. None of the 278 practice claims changed its answer, and none of the 20 labelled ones is wrong.
 
 **What the organizer labels do not show.** They guided the 5% approval threshold and the rounding rule, so 20/20 is a regression result. The labels place the approval line between 1.54% and 9.12% of the bill and no closer. [The analysis](ARCHITECTURE.md#the-approval-line) lists the alternatives we ruled out. The client must confirm the value.
 
@@ -70,7 +88,7 @@ Measured on 23 Dec IST on the 4-core server in Mumbai, with the hosted model and
 | Payable exact | 20/20 |
 | Fields, five per claim | 100/100, F1 1.00 |
 
-- Processing took a median of 7.0 s a claim and at most 19.6 s. The model cost ₹0.16 a claim on average and ₹1.16 at most. Seven of the 60 needed a second reading.
+- Processing took a median of 7.2 s a claim and at most 19.6 s. The model cost ₹0.16 a claim on average and ₹1.16 at most. Seven of the 60 needed a second reading.
 - The first load ran with a wrong sandbox password and was thrown away. All 60 were read again after the fix. Because the retries finished out of order, two honest claims were first marked as duplicates of later ones. Those four claims were run again in the order they arrived.
 
 **Twelve invented claims through the evaluation API**, in a throwaway copy of the live container. They are redrawn from the reviewer's set below, so this is a regression result.
@@ -79,6 +97,7 @@ Measured on 23 Dec IST on the 4-core server in Mumbai, with the hosted model and
 |---|---:|---:|---:|---:|---:|---:|
 | `e0185d0`, three runs | 12/12 | 11/12 | 12/12 | 59/60 | 9.4 to 10.9 | 20.0 |
 | With the fix below, one run | 12/12 | 12/12 | 12/12 | 60/60 | 10.3 | 16.1 |
+| `1bcf5f2`, now live, while an exam shared the processor | 12/12 | 12/12 | 12/12 | 60/60 | 12.8 | 16.1 |
 
 The miss was serious. Two photos of one bill were counted as two bills, and the claim was approved for ₹181,600 instead of ₹90,800. The server's page reader saw an extra stroke in one bill number, and the laptop's did not. No local test could have shown it. [The change log](CHANGELOG.md) describes the fix.
 
@@ -91,7 +110,30 @@ The miss was serious. Two photos of one bill were counted as two bills, and the 
 
 Two of the three decision misses are repeated bills, which this script could not catch because it did not load earlier claims. The third went to an officer over an unreadable row instead of being rejected. Nothing was wrongly paid or rejected. The model cost ₹0.29 a claim on these harder pages, and three claims ran at once.
 
-A hard kill in the middle of a claim recovered with the right amount in 21 to 23 s, including the restart.
+A hard kill in the middle of a claim recovered with the right amount in 21 to 28 s, including the restart.
+
+## Fraud flags
+
+The four flags on the 218 claims of exams 1 to 5a, page reading and rules only. These claims guided earlier fixes, so this is a regression result.
+
+| Flag | Named | Missed | False |
+|---|---:|---:|---:|
+| Duplicate bill | 11 | 0 | 0 |
+| Impossible dates | 10 | 0 | 0 |
+| Total mismatch | 11 | 0 | 0 |
+| Name or age mismatch | 11 | 0 | 0 |
+
+The script does not load earlier claims, so duplicates were matched in a separate step from the same invoice numbers. On first attempt exam 6 had 7 false flags and 1 missed. It now has none of either.
+
+## Page kinds
+
+Claude looked at all 198 pages of exam 6 and wrote down what each one is, then compared that with the page reader. No model was used.
+
+| Pages | Named correctly |
+|---:|---:|
+| 198 | 197 |
+
+The miss is a discharge summary written entirely in Hindi, which was called "other". The kinds are bill, discharge summary, prescription, ID and other.
 
 ## Damaged photos
 
@@ -172,9 +214,9 @@ The same 218 made-up claims, on build `37e0343`, with Qwen3-VL-235B in Mumbai. T
 - The model is not perfectly repeatable. Exam 3 scored 39 on two earlier runs. SEA008 went to an officer this time and was approved when run again.
 - A page took a median of about 4 s and a 95th percentile of 10 to 13 s. The treatment check adds about 3 s to each claim. Both cost about ₹0.11 a claim over the 178 claims of exams 1, 2, 4 and 5a.
 
-## A sixth set, by an outside reviewer
+## Reviewer set, 28 claims
 
-On 22 Dec an independent reviewer wrote 28 new claims in five hospital layouts, with the answers fixed first, and sent them one by one over HTTP to build `b5f9cbb` without a hosted model.
+This is not exam 6. On 22 Dec a separate Claude agent wrote 28 new claims in five hospital layouts, with the answers fixed first, and sent them one by one over HTTP to build `b5f9cbb` without a hosted model.
 
 | | First attempt |
 |---|---:|
@@ -250,11 +292,11 @@ Measured early on 22 Dec, before the later parser changes and while the model st
 | M1 · 8 | [The rollout plan](docs/ROLLOUT.md) defines five days, a five-officer pilot, thresholds, risk owners and rollback. | No real pilot or certified data path. |
 | M2 · 18 | All 60 claims processed. PDF and image upload, five page kinds, joined two-page bills, progress and retries. [Tests](tests/test_robustness.py). | Unfamiliar layouts need an officer more often. No sustained load test. |
 | M3 · 20 | 20/20 exact amounts. Every line carries a reason and a clause quoted from the policy PDF. | The approval line needs confirmation. |
-| M4 · 10 | All four flags correct on the organizer labels. A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
-| M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core: upload, linked evidence, a refused over-payment, acceptance, sending and reconciliation. It found one wrong chat answer, now fixed. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
+| M4 · 10 | The organizer's labels hold no flags, so we count them on [the practice claims](#fraud-flags). A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
+| M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. | Public judge login. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. | The desk-to-core path has run once against the real sandbox and otherwise against a stand-in. |
-| M7 · 12 | Waiting for the change. | Unlocks 23 Dec, 10 AM IST. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 353 tests. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
+| M7 · 12 | Waiting for the change. | The full request was not on the portal on 23 Dec at 15:31. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 391 tests. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, its saved answers give the right amount on three of four when replayed on the laptop, all for an officer to confirm. The fourth, in Devanagari digits, is misread and stops. Real handwriting is not measured. |
 
 ## How to repeat this
