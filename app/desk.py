@@ -277,7 +277,7 @@ def answer(job, question):
 
 
 def reply_to(job, question):
-    """Chat sees one claim. "Why was CLM002 rejected?" must not be answered with this one's
+    """Chat sees one claim. "Why was the other one rejected?" must not be answered with this
     proposal, so a claim or policy number that is not printed in this claim is refused."""
     named = re.findall(r"\b(?!rs|inr)[a-z]+[-_/]?\d{3,}|\bclaim \d{3,}", question.lower())
     facts = " ".join(fact for fact, _ in chat.evidence(job.trace, job.result))
