@@ -26,6 +26,7 @@ from app.extract import (
     amounts,
     charged_rows,
     confidence,
+    mismatch,
     number,
     parse_date,
     read_value,
@@ -272,15 +273,17 @@ def merge_bill(doc, answer):
         index is not None and renamed(label, doc["rows"][index]["text"])
         for label, _, index, *_ in lines
     )
-    if clean and (swapped or not same):
+    # OCR saw none of these amounts, so whatever it did read here is noise. The officer gets
+    # what the model read, and never an accusation.
+    handwriting = answer.get("by_hand") and unseen == len(lines)
+    noise = handwriting and doc["lines"] and doc.get("total") and mismatch(doc)
+    if clean and not noise and (swapped or not same):
         return  # OCR read a complete bill. A different story needs an officer.
     # A Hindi total has no label OCR knows, and OCR can lose most of a faint table. The sum
     # must then match, and a person confirms it.
     confirm = unseen == len(lines) or not same and (
         not total_seen or unseen * 4 > len(lines)
     )
-    # OCR saw nothing here, so the officer gets what the model read, never an accusation.
-    handwriting = answer.get("by_hand") and not doc["lines"] and unseen == len(lines)
     if not same and not balanced:
         # Lines that miss a total both readers saw mean forgery, or a row we skipped.
         rows = [index for _, _, index, *_ in lines if index is not None]
@@ -318,6 +321,8 @@ def merge_bill(doc, answer):
                 row=line["row"],
             )
         doc["lines"].append(line)
+    if handwriting and not total_seen:
+        doc.pop("total", None)
     if total is not None and not carried and (total_seen or "total" not in doc):
         where = place(doc, total_row, f"Total {total}", total_seen)
         doc["total"] = dict(label="Total", amount=float(total), **where)

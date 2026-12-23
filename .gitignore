@@ -16,6 +16,7 @@ scratch/
 *.jpeg
 !docs/review.jpg
 *.png
+!app/hindi_digits.png
 *.gguf
 *.zip
 *.log

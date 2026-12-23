@@ -39,13 +39,15 @@ def read_safely(page):
 
 
 def usable(member):
-    """The member record, or None when the core left out a date the rules need."""
+    """The member record, or None when the core left out something the rules need."""
     try:
         date.fromisoformat(member["DateOfBirth"])
         date.fromisoformat(member["FirstPolicyStartDate"])
+        int(member["SumInsured"])
+        complete = member["MemberName"] and member["PolicyNumber"] and member["Plan"]
     except (KeyError, TypeError, ValueError):
         return None
-    return member
+    return member if complete else None
 
 
 def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):

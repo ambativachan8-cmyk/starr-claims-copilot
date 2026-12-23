@@ -283,3 +283,11 @@ def test_a_printed_forgery_is_still_named_when_the_page_looked_handwritten():
     forged = BILL.replace("29,500", "69,500")
     honest = second(forged, TRANSCRIPT | dict(total="69,500.00", by_hand=True))
     assert honest["flags"] == ["total_mismatch"]
+
+
+def test_noise_ocr_read_in_handwriting_is_not_a_forgery():
+    noise = "FINAL BILL\nBill No: H1\nPharmacy 48.00\nTotal 4,23,210.00"
+    assert combine(documents(noise, SUMMARY), MEMBER, {})["flags"] == ["total_mismatch"]
+    after = second(noise, handwritten("20,000", "5,000", "4,000", total="29,000"))
+    assert after["flags"] == [] and after["fields"]["total_billed"] == 29000
+    assert any("Confirm the bill amounts" in issue for issue in after["issues"])

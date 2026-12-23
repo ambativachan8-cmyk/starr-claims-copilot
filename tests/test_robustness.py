@@ -16,7 +16,7 @@ from app.extract import amounts, combine, join_bills, mismatch, parse, vote
 from app.jobs import enqueue
 from app.models import EvalJob
 from app.pages import read_page, render
-from app.pipeline import analyze
+from app.pipeline import analyze, usable
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
 
 
@@ -515,3 +515,10 @@ def test_new_policy_wording_does_not_replay_an_old_answer(monkeypatch, tmp_path)
     with SessionFactory.begin() as session:
         for job in (key, replacement):
             session.get(EvalJob, job).status = "failed"
+
+
+@pytest.mark.parametrize("missing", ["SumInsured", "MemberName", "PolicyNumber", "Plan"])
+def test_an_incomplete_core_record_goes_to_an_officer(missing):
+    assert usable(MEMBER) == MEMBER
+    assert usable({k: v for k, v in MEMBER.items() if k != missing}) is None
+    assert usable(MEMBER | {missing: ""}) is None
