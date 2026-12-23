@@ -19,8 +19,10 @@ import httpx
 from app.clauses import ask
 from app.extract import (
     AMOUNT,
+    CONTRADICTED,
     DATE,
     MONEY_ROW,
+    PAISE,
     REPAIRED,
     UNREADABLE,
     charged_rows,
@@ -166,7 +168,8 @@ def place(doc, index, text, seen=False):
     return where if seen else where | dict(unseen=True)
 
 
-def merge_facts(doc, answer):
+def merge_facts(doc, answer, elsewhere_printed=frozenset()):
+    """elsewhere_printed holds (field, value) pairs that OCR read on the other pages."""
     for field in FIELDS:
         raw = answer.get(field)
         if raw in (None, ""):
@@ -180,6 +183,8 @@ def merge_facts(doc, answer):
         test = has_date if field.endswith("_date") or field == "dob" else has_words
         index = row_with(doc, test, value)
         seen = index is not None or elsewhere(doc, test, value)
+        # The model sees one page at a time. A date it shares with another page is no guess.
+        seen |= field.endswith("_date") and (field, value) in elsewhere_printed
         # What OCR read clearly stands, unless the model's value is in the OCR text too.
         if seen or confidence(doc, field) < 80:
             ours = doc["observations"].get(field, {}).get("value", value)
@@ -325,19 +330,22 @@ def merge_bill(doc, answer):
     if total is not None and not carried and (total_seen or "total" not in doc):
         where = place(doc, total_row, f"Total {total}", total_seen)
         doc["total"] = dict(label="Total", amount=float(total), **where)
-    doc["issues"] = [issue for issue in doc["issues"] if issue not in (UNREADABLE, REPAIRED)]
+    settled = {UNREADABLE, REPAIRED}
+    if balanced and all(r and q and right_product(r, q, a) for r, q, a in products):
+        settled |= {CONTRADICTED, PAISE}  # every row and the sum prove the amounts
+    doc["issues"] = [issue for issue in doc["issues"] if issue not in settled]
     if handwriting and not balanced:
         doc["issues"].append(UNREADABLE)
     if confirm:
         doc["issues"].append("Confirm the bill amounts, which OCR could not fully read")
 
 
-def merge(doc, answer):
+def merge(doc, answer, elsewhere_printed=frozenset()):
     """Improve one page in place. Returns nothing, so a rejected answer changes nothing."""
     kind = answer.get("kind")
     if doc["kind"] not in ("bill", "discharge") and kind in KINDS:
         doc["kind"] = kind
-    merge_facts(doc, answer)
+    merge_facts(doc, answer, elsewhere_printed)
     if doc["kind"] == "bill":
         merge_bill(doc, answer)
     doc["second_reading"] = True
@@ -368,10 +376,15 @@ def read_again(docs, images):
 
     with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(attempt, order))
+    printed = {
+        doc["page"]: {(field, item["value"]) for field, item in doc["observations"].items()}
+        for doc in docs
+    }
     for doc, answer in zip(order, answers):
         if answer:
+            others = set().union(*(facts for page, facts in printed.items() if page != doc["page"]))
             try:
-                merge(doc, answer)
+                merge(doc, answer, others)
             except (ValueError, TypeError, AttributeError, InvalidOperation):
                 continue
     return sum(bool(answer) for answer in answers)

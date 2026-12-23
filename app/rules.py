@@ -237,10 +237,25 @@ def rounded(value):
     return int(value + F(1, 2))
 
 
+# All names that only the model recognised may together carry this share of the bill.
+SMALL_SHARE = F(5, 100)
+
+
+def settle_small(lines, suggested):
+    """Mark the suggestions that need no officer: the model named an item printed in the policy
+    with the same treatment, and a mistake could move only a small part of the bill."""
+    agreed = [line for line in lines if suggested.get(line["label"], {}).get("agrees")]
+    total = sum(F(str(line["amount"])) for line in lines)
+    at_stake = sum(F(str(line["amount"])) for line in agreed)
+    for line in agreed:
+        suggested[line["label"]]["settled"] = at_stake <= total * SMALL_SHARE
+
+
 def adjudicate(bundle, member, policy, reading=None):
     issues = list(bundle["issues"])
     reading = reading or dict(state="Clause reader not used", readings=[])
     suggested = {item["subject"]: item for item in reading["readings"]}
+    settle_small(bundle["lines"], suggested)
     fields = bundle["fields"]
     clinical, narrative = bundle["clinical"], bundle.get("narrative", "")
     plan = member["Plan"] if member else None
@@ -287,9 +302,10 @@ def adjudicate(bundle, member, policy, reading=None):
         kind = payable_kind(line["label"], terms.get("items"))
         advice = suggested.get(line["label"]) if kind == "unknown" else None
         if advice:
-            # Price the line provisionally. The issue below forces a human decision.
             kind = advice["choice"]
-            issues.append("Confirm the clause suggested for: " + line["label"])
+            if not advice.get("settled"):
+                # The price is provisional. This issue forces a human decision.
+                issues.append("Confirm the clause suggested for: " + line["label"])
         value = amount
         codes = ["2.1"]
         reason = "Covered inpatient expense"
@@ -318,7 +334,11 @@ def adjudicate(bundle, member, policy, reading=None):
             codes.append("4.2")
             reason = "Unaffected by room cap"
         if advice and policy and not denied:
-            reason += " · suggested by clause reader"
+            reason += (
+                f" · the clause reader matched it to “{advice['item']}”"
+                if advice.get("settled")
+                else " · suggested by clause reader"
+            )
         lines.append({**line, "reason": reason, "codes": codes, "basis": value})
     subtotal = sum((l["basis"] for l in lines), F(0))
     remaining = subtotal

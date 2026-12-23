@@ -13,6 +13,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from app.vocabulary import (
+    ATTENDANT,
     DEDUCTION,
     ICU,
     LABEL_WORDS,
@@ -73,6 +74,7 @@ MONEY_ROW = re.compile(
     rf"^(.*?[a-z].*?)[\s.:~|_©;+=«»–—-]+{RUPEE}?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
     re.I,
 )
+ITEM_HEADING = r"\W*(?:s\w*\W*no\W*)?(?:particulars|description|services?|items?)\b"
 TABLE_HEADING = r"\b(?:service|rendered|particulars|description|amount|debit|balance)\b"
 BARE_NUMBER = r"No[.:]*\s+([A-Z]{2,}[-/][\w/-]*\d[\w/-]*)"
 # "4 x 5,000" at the start of a row, and a charge followed by the balance of a ledger.
@@ -80,12 +82,15 @@ QUANTITY_UNDER = re.compile(rf"\W*(\d{{1,3}})\s?[x×]\s?({AMOUNT})(?=,?\s|$)", r
 CHARGE_AND_BALANCE = re.compile(rf"(?<![\w,.])({AMOUNT})[\s|=_-]+({AMOUNT})\W*$")
 # The same amount standing alone in its own column.
 MONEY_CELL = re.compile(rf"(?:{RUPEE}\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
-TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*"
+# A bill with two tables may end in "BILL TOTAL (A + B)".
+TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:[a-d](?:\s*[+&]\s*[a-d])+\W*)?(?:rs\.?|inr|₹)?\W*"
 TAX_ROW = r"\W*(?:[csi]?gst|[o0]st|tax)\b"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
 REPAIRED = "Confirm the amount corrected to make the bill add up"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
+PAISE = "Fractional line requires paise review"
+REDUCED = "Check advance or discount on the bill"
 CONTINUED = r"\bcont(?:d|inued)?\b\W*(?:on|to|from)\W+(?:page|sheet|next)\b"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
@@ -270,9 +275,27 @@ def read_value(field, raw):
     return match[1].strip(" .")
 
 
+def side_by_side(rows):
+    """Some bills print two tables beside each other. Put the right one below the left one."""
+    for index, row in enumerate(rows):
+        heads = [cell[0] for cell in row.get("cells", []) if re.match(ITEM_HEADING, cell[1], re.I)]
+        if len(heads) != 2:
+            continue
+        halves = [], []
+        for part in rows[index:]:
+            for right, half in enumerate(halves):
+                cells = [c for c in part["cells"] if (c[0] > heads[1] - row["h"]) == bool(right)]
+                if cells:
+                    half.append(dict(part, cells=cells, text=" ".join(c[1] for c in cells)))
+        return rows[:index] + halves[0] + halves[1]
+    return rows
+
+
 def parse(rows, page):
     text = " \n ".join(row["text"] for row in rows)
     kind = classify(text)
+    if kind == "bill":
+        rows = side_by_side(rows)
     doc = dict(kind=kind, page=page, rows=rows, observations={}, lines=[], issues=[])
     in_table = False
     for index, row in enumerate(rows):
@@ -312,10 +335,10 @@ def parse(rows, page):
             lower = 0 < number(money[2]) < doc["total"]["amount"]
             net = re.fullmatch(TOTAL_LABEL, money[1], re.I) and lower
             paid = re.search(r"advance|deposit|paid|receiv|receipt", since, re.I)
-            if re.search(REDUCTION, money[1], re.I) and number(money[2]) or (
-                net and not paid
-            ):
-                doc["issues"].append("Check advance or discount on the bill")
+            # "Concession 8.00" is a misread 0.00, unless the net below it is lower too.
+            given = re.search(REDUCTION, money[1], re.I) and number(money[2]) >= 10
+            if given or net and not paid:
+                doc["issues"].append(REDUCED)
             named = re.fullmatch(TOTAL_LABEL, money[1], re.I)
             if named and float(number(money[2])) - doc["total"]["amount"] >= 1:
                 doc["issues"].append("A later total on the bill is higher")
@@ -334,6 +357,8 @@ def parse(rows, page):
             total = Decimal(str(doc["total"]["amount"]))
             doc["lines"] = doc["lines"][: charged_rows(rows_read, total)]
         prove_table(doc)
+        drop_group_heads(doc)
+        accept_exact_sum(doc)
         if skipped_row(doc) and ("total" not in doc or mismatch(doc)):
             doc["issues"].append(UNREADABLE)
     return doc
@@ -350,6 +375,34 @@ def charged_rows(rows, total):
             repeats = all(expense(name) == "unknown" for name, _ in rows[count:])
             return count if repeats else len(rows)
     return len(rows)
+
+
+def drop_group_heads(doc):
+    """Some bills print "Investigations 11,350" and then the tests that make it up. When every
+    row belongs to such a group, the heads count all the money a second time."""
+    lines, total = doc["lines"], doc.get("total")
+    if not total or line_sum(doc) != 2 * Decimal(str(total["amount"])):
+        return
+    items, owed = [], Decimal(0)
+    for line in lines:
+        amount = Decimal(str(line["amount"]))
+        if not owed:
+            owed = amount  # the head of the next group
+            continue
+        items.append(line)
+        owed -= amount
+        if owed < 0:
+            return
+    if not owed:
+        doc["lines"] = items
+
+
+def accept_exact_sum(doc):
+    """When the rows add up to the total to the paisa, the paise are real. A concession that
+    leaves the total at the full sum was a misread zero."""
+    if adds_up_exactly(doc):
+        settled = {PAISE, REDUCED} if 0 < doc.get("given_back", 0) < 10 else {PAISE}
+        doc["issues"] = [issue for issue in doc["issues"] if issue not in settled]
 
 
 def running_balance(doc):
@@ -390,7 +443,7 @@ def running_balance(doc):
     doc["issues"] = [i for i in doc["issues"] if i not in (UNREADABLE, CONTRADICTED)]
     doc["given_back"] = float(given_back)
     if given_back:
-        doc["issues"].append("Check advance or discount on the bill")
+        doc["issues"].append(REDUCED)
     return True
 
 
@@ -406,6 +459,8 @@ def prove_table(doc):
         for index, row in enumerate(doc["rows"])
         for _, text, right in row.get("cells", [])
         if (match := MONEY_CELL.fullmatch(text))
+        and not re.search(SUBTOTAL, row["text"], re.I)
+        and number(match[1])
     ]
     for last, (edge, total_row, total) in enumerate(numbers):
         if "total" in doc and doc["total"]["row"] != total_row:
@@ -554,7 +609,8 @@ def read_bill_row(doc, text, source, in_table):
         in_table = in_table or moved != text and expense(text) != "unknown"
         text = moved
     rate = days = 0
-    if re.search(rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}", text, re.I):
+    beds = rf"\broom\b|\bbed\b|\bward\b|\bcabin|accommodation|{ICU}"
+    if re.search(beds, text, re.I) and not re.search(ATTENDANT, text, re.I):
         room = doc.setdefault("room", dict(icu=False, **source))
         room["icu"] |= bool(re.search(ICU, text, re.I))
         for pattern in ROOM_RATES:
@@ -574,6 +630,8 @@ def read_bill_row(doc, text, source, in_table):
         return in_table
     if QUANTITY_UNDER.match(text):
         return quantity_under(doc, text, source)
+    # A slashed or dotted zero in the paise reads as a letter or a sign, as in "18150.0e".
+    text = re.sub(r"(?<=\d[.,])[0oe@©°]{2}(?!\w)", "00", text, flags=re.I)
     money = MONEY_ROW.match(text)
     if not money:
         if in_table and re.search(r"\d", text):
@@ -601,7 +659,7 @@ def read_bill_row(doc, text, source, in_table):
         doc["total"] = dict(label=words, amount=float(amount), **source)
         return False
     if re.search(DEDUCTION, label, re.I):
-        doc["issues"].append("Check advance or discount on the bill")
+        doc["issues"].append(REDUCED)
         doc["given_back"] = doc.get("given_back", 0) + float(amount)
         return in_table
     # Before the table only "250.00" or "250/-" can be an expense, never a bare number. When
@@ -611,7 +669,8 @@ def read_bill_row(doc, text, source, in_table):
     paise = re.search(r"[.,]\s?\d\d$|/\s?\W?\W*$|\d [0Oe]{2}$", text)
     if not in_table and not paise and not proven:
         return in_table
-    if ":" in label:
+    # "Ward: Private" is a detail of the stay. "LAB: CBC, electrolytes" in the table is a charge.
+    if ":" in label and not (in_table and known):
         return in_table
     if columns := GROSS_LESS_DISCOUNT.search(label):
         quantity, rate, gross, discount = map(number, columns.groups())
@@ -647,13 +706,17 @@ def read_bill_row(doc, text, source, in_table):
     label = re.sub(r"[\s\d$.,]{4,}$|\s(?:\d{1,3}|[a-z])$", "", label) or label
     label = re.sub(r"[\s.,_:|-]+$|\s*(?:rs\.?|inr|₹)$", "", label, flags=re.I)
     if amount != int(amount):
-        doc["issues"].append("Fractional line requires paise review")
+        doc["issues"].append(PAISE)
     doc["lines"].append(dict(label=label, amount=float(amount), **stay, **source))
     return True
 
 
 def line_sum(doc):
     return sum((Decimal(str(line["amount"])) for line in doc["lines"]), Decimal(0))
+
+
+def adds_up_exactly(bill):
+    return bool(bill.get("total")) and line_sum(bill) == Decimal(str(bill["total"]["amount"]))
 
 
 def mismatch(doc):

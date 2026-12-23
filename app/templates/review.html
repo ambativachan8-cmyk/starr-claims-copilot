@@ -38,7 +38,7 @@
 </section>
 <section><h2>Policy evidence</h2>
 <div class="note"><b>Clause reader</b> · {{t.interpretation.state}}
-{% for item in t.interpretation.readings %}<p>{{source(item,item.subject)}} · {{item.answer}} <a href="#c{{item.code}}">§{{item.code}}</a> · Needs your confirmation</p>{% endfor %}
+{% for item in t.interpretation.readings %}<p>{{source(item,item.subject)}} · {{item.answer}} <a href="#c{{item.code}}">§{{item.code}}</a> · {% if item.settled %}Matched to “{{item.item}}” in the policy{% else %}Needs your confirmation{% endif %}</p>{% endfor %}
 {% set care=t.interpretation.care or {} %}
 {% for code,words in care.items() %}<p><a href="#c{{code}}">§{{code}}</a> may apply. {% if words.record %}The model reads “{{words.record}}”{% if words.policy %}, the policy says “{{words.policy}}”{% endif %}{% else %}The model gave no words we could find in the record{% endif %}</p>{% endfor %}
 {% if t.interpretation.limits %}<details><summary>How the model read this policy</summary>

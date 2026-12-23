@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 
 from dateutil.relativedelta import relativedelta
 
-from app.extract import UNREADABLE, line_sum, mismatch, normalize
+from app.extract import PAISE, UNREADABLE, adds_up_exactly, line_sum, mismatch, normalize
 from app.readings import amounts, confidence, name_confidence
 from app.vocabulary import INSTITUTION
 
@@ -107,7 +107,8 @@ def join_bills(docs):
     for bill in bills.values():
         if bill["total"] and bill["lines"] and not mismatch(bill):
             # Page one of two has no total to check. Once joined, the sum proves every row.
-            bill["issues"] = [i for i in bill["issues"] if i != UNREADABLE]
+            proven = {UNREADABLE, PAISE} if adds_up_exactly(bill) else {UNREADABLE}
+            bill["issues"] = [i for i in bill["issues"] if i not in proven]
     return bills, issues
 
 
@@ -253,9 +254,9 @@ def combine(docs, member, prior_bills):
         for key in ("patient_name", "admission_date", "discharge_date", "diagnosis")
     }
     lines = [line for bill in bills.values() for line in bill["lines"]]
-    if any(line["amount"] % 1 for line in lines):
+    if any(line["amount"] % 1 for b in bills.values() if not adds_up_exactly(b) for line in b["lines"]):
         # Whichever reader or proof supplied the line. Repeats collapse below.
-        issues.append("Fractional line requires paise review")
+        issues.append(PAISE)
     fields["total_billed"] = float(line_sum(dict(lines=lines))) if lines else None
 
     admission = fields["admission_date"]

@@ -2,8 +2,9 @@
 
 1. It reads every limit out of the policy wording and quotes the words it relied on. Code
    drops a quote that is not in the PDF, then compares the number with the rule in use.
-2. When a bill line matches no rule, it picks the policy treatment from a fixed list, and
-   the line goes to an officer.
+2. When a bill line matches no rule, it picks the policy treatment from a fixed list. Then a
+   second question asks which item printed in the clause the expense is. When both answers
+   lead to the same treatment, a small line is settled. Any other goes to an officer.
 3. A hosted model also says which waiting-period and exclusion clauses the treatment falls
    under, because "TKR" is a knee replacement whatever our word list knows. It must quote
    the policy and the hospital record. When it disagrees with the rules an officer decides.
@@ -49,6 +50,30 @@ TREATMENT_EXAMPLES = [
     ("Photocopy charge", "excluded"),
     ("Health camp donation", "unsure"),
 ]
+
+ITEM_GUIDE = (
+    "An insurance policy names some hospital expenses. You get those names and one line of a "
+    "hospital bill. Reply with the one name that means the same thing as the line, or that "
+    "the line is plainly a kind of. Copy the name exactly. Reply none when no name fits or "
+    "when you are not sure."
+)
+# Invented names, so that no example answers a question about a Starr policy.
+ITEM_EXAMPLES = [
+    ("Names: parking fees; laundry; dental fillings\nBill line: Washing of clothes", "laundry"),
+    ("Names: parking fees; laundry; dental fillings\nBill line: Yoga class", "none"),
+]
+# The names clause 4.2 prints, and what the rules do with each.
+SHARED_NAMES = {
+    "nursing charges": "linked",
+    "doctor visit charges": "linked",
+    "surgeon fees": "linked",
+    "anaesthetist fees": "linked",
+    "OT charges": "linked",
+    "pharmacy": "covered",
+    "implants": "covered",
+    "consumables": "covered",
+    "diagnostics": "covered",
+}
 
 LIMIT_QUESTIONS = {
     "Normal room, per day": "For a normal room, what is the daily room rent limit?",
@@ -376,6 +401,22 @@ def interpret(bundle, policy):
     return treatments | dict(limits=limits, care=care, unchecked=unchecked)
 
 
+def printed_item(label, policy):
+    """The item in clause 4.2 or 5.1 that this expense is, as (words, treatment), or None.
+    Only names that stand in this policy are offered, and the answer must be one of them."""
+    names = {n: "excluded" for n in policy.get("terms", {}).get("items") or ()}
+    clause = policy["clauses"].get("4.2", {}).get("text", "")
+    names |= {n: kind for n, kind in SHARED_NAMES.items() if quoted(n, clause)}
+    if not names:
+        return None
+    question = f"Names: {'; '.join(names)}\nBill line: {label}"
+    try:
+        name = ask(ITEM_GUIDE, ITEM_EXAMPLES, question, dict(enum=[*names, "none"]))
+    except ValueError:
+        return None
+    return (name, names[name]) if name in names else None
+
+
 def interpret_unknown(bundle, policy):
     """Suggest a treatment for each expense that no rule recognises."""
     unknown = {}
@@ -396,6 +437,11 @@ def interpret_unknown(bundle, policy):
         if code in policy["clauses"]:
             place = dict(page=line["page"], row=line["row"])
             reading = dict(subject=label, choice=choice, code=code, answer=meaning)
+            # A hosted model is asked a second way. The room is never settled like this,
+            # because its rate decides what is paid for everything else.
+            if config.READER_MODEL and choice != "room":
+                item, kind = printed_item(label, policy) or (None, None)
+                reading.update(item=item, agrees=kind == choice)
             readings.append(reading | place)
     return dict(
         state=f"Suggested a clause for {len(readings)} of {len(unknown)} unknown expenses",

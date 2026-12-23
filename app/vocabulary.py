@@ -12,7 +12,7 @@ LABELS = {
     "diagnosis": r"(?:(?:provisional|final|primary|principal|&|and)\s+)*diagnosis(?: (?:at|on) discharge)?|d/?x|imp(?:ression)?",
     "procedure": r"rx (?:done|given)|(?:procedure|surgery|operation)(?: done| performed)?(?:\s*/\s*(?:procedure|(?:line of )?treatment))?|treatment given",
     "history": r"history",
-    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|serial(?: no\b\.?)?|#)|(?:bill|invoice)(?=\s+[a-z]{2,}[-/][\w/-]*\d)",
+    "bill_number": r"(?:bill|invoice)\s*(?:number|no\b\.?|ref\b\.?|serial(?: no\b\.?)?|#)|(?:bill|invoice)(?=\s*:?\s*[a-z]{2,}[-/][\w/-]*\d)",
     "dob": r"date of birth|d\.?o\.?b\b\.?",
     "policy": r"policy(?:\s*(?:number|no\b\.?))?",
     "plan": r"plan",
@@ -34,7 +34,9 @@ NOT_AN_ILLNESS = r"\b(?:hospital|department|dept|division|unit|ward|clinic|centr
 PAGE_KINDS = [
     (
         "bill",
-        r"final bill|hospital(?:i[sz]ation)? bill|in-?patient bill|bill of supply|statement of [a-z ]*charges|\bbill ref|\binvoice\b|\bbill (?:no|number)|grand total|(?:particulars|description).*amount",
+        r"final bill|hospital(?:i[sz]ation)? bill|in-?patient bill|bill of supply|statement of [a-z ]*charges|\bbill ref|\binvoice\b|\bbill (?:no|number)|grand total|(?:particulars|description).*(?:amount|\bqty\b|\brate\b)"
+        # "IPD BILL", "Bill: SFG/2026-9917", and "BilNo. 1162" as OCR may read it.
+        r"|\b(?:ipd?|credit|cash|patient|treatment|interim|day-?wise) bill\b|\bbil+\s?no\b|\bbill\s*: ?[a-z]{2,}[-/]",
     ),
     (
         "discharge",
@@ -52,20 +54,22 @@ REDUCTION = r"discount|concession|rebate|waive|write-?\s?off"
 DEDUCTION = rf"advance|\bless\b|deposit|refund|\breturn(?:s|ed)?\b|{REDUCTION}"
 # "Private room 3 days" prints the length of the stay but no daily rate.
 STAY_DAYS = r"(?<![\d.])([1-9]\d?)\s*(?:days?|nights?)\b"
-SUBTOTAL = r"taxable|carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
+SUBTOTAL = r"taxable|value of supply|carried (?:forward|over)|brought forward|sub\s?-?total|\bc/f\b|\bb/f\b"
 
 ICU = r"\bi?ccu\b|\bicu\b|intensive|critical care"
 
+# "Companion bed" is no room of the patient and "relative meals" are no diet therapy.
+ATTENDANT = r"attend[ae]nt|attender|bystander|companion|caretaker|\b(?:relative|visitor|guest)s?\b"
 # The items clause 5.1 lists, and how hospitals print them. An item the policy adds later is
 # matched by its own words, and one it drops is no longer excluded.
 EXCLUDED_ITEMS = {
-    "admission kit": r"admission kit",
-    "toiletries": r"toiletr",
-    "attendant charges": r"attend[ae]nt|attender|bystander",
-    "diet charges for attendant": r"attend[ae]nt|attender|bystander",
-    "documentation charges": r"documentation",
-    "gloves": r"gloves",
-    "telephone charges": r"telephone",
+    "admission kit": r"(?:admission|welcome|patient|guest) kit",
+    "toiletries": r"toiletr|hygiene|\bsoap\b|shampoo|tooth ?(?:brush|paste)",
+    "attendant charges": ATTENDANT,
+    "diet charges for attendant": ATTENDANT,
+    "documentation charges": r"documentation|\bmrd\b|medical records?\b|\b(?:case|patient) (?:file|paper)|\bfile charge|xerox|photo ?cop|stationery",
+    "gloves": r"gloves?\b",
+    "telephone charges": r"telephone|\bphone\b|\b(?:std|isd)\b|\blocal calls?\b",
     "cosmetic charges": r"cosmetic(?! surg)",
 }
 # Policy treatment of an expense. Order matters: "diet charges for attendant" is not food
@@ -74,12 +78,12 @@ EXPENSES = [
     # Goods stay goods wherever they were used, as in "Pharmacy - OT issues".
     (
         "covered",
-        r"^(?!.*(?:non-?\s?medical|attend[ae]nt|attender|bystander|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
+        rf"^(?!.*(?:non-?\s?medical|{ATTENDANT}|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
     ),
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     (
         "linked",
-        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
+        r"nurs|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|medical officer|\bdmo\b|\brounds?\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
         # "Pre-operative blood tests" says when, not what.
         r"|(?<!pre)(?<!pre.)(?<!post)(?<!post.)(?<!peri)(?<!peri.)(?<!intra)(?<!intra.)operat",
     ),
@@ -89,7 +93,7 @@ EXPENSES = [
         # Implants and surgical goods by their own names.
         r"|femoral|tibial|polyethylene|bone cement|\bnails?\b|\bwires?\b|\bclips?\b|\bstaple|\bgraft\b|\bvalve\b|pacemaker|\biol\b|intra-?ocular|viscoelastic|\bphaco|\bdrapes?\b|\bblade|irrigation|ha?emosta|\bsponge|\bgauze|bandage|\bplaster\b|\bsplint|\bguide ?wire"
         # Medicines and blood by group, tests by short name.
-        r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm)\b|\bcxr\b|biometry|troponin|coagulation|cross-?match|work-?up",
+        r"|antibiotic|analgesic|steroid|heparin|insulin|vaccin|inotrop|saline|dextrose|\bringer|\b(?:rl|ns|dns)\b|\d ?m[lg]\b|\btablet|\bcapsule|\bdrops?\b|ointment|\bvials?\b|ampoule|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm)\b|\bcxr\b|biometry|troponin|coagulation|cross-?match|work-?up",
     ),
     # A bill may name only the category, as in "Semi-private 4 x 5,000".
     (

@@ -99,7 +99,7 @@ def test_table_lines_between_quantity_and_rate():
     doc = documents(HEAD + "1 | R01 | Private room | 2] © 4,500 9,000\nSub-total ROOM 9,000")[0]
     # The heading of the table was unreadable, so the row must prove itself.
     assert [(line["amount"], line["rate"]) for line in doc["lines"]] == [(9000, 4500)]
-    for row in ("Private room 2 4,500 9,900", "Phone 2 4,500 9,000", "Private room 9,000"):
+    for row in ("Private room 2 4,500 9,900", "Locker 2 4,500 9,000", "Private room 9,000"):
         assert documents(HEAD + row)[0]["lines"] == []
 
 
@@ -146,7 +146,6 @@ def test_a_total_that_is_printed_twice_confirms_the_repaired_digit(summary, sure
 def test_the_paise_of_a_tax_row_leave_with_that_row():
     text = TAXED.replace("1,925.00", "7,925.00")
     doc = documents(text.format("GST 205.24\n"))[0]
-    assert "Fractional line requires paise review" in doc["issues"]
     vote(doc, [readings.amounts(doc)])
     assert [line["amount"] for line in doc["lines"]] == [2700, 4305, 7925]
     assert doc["issues"] == []
