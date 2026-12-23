@@ -3,7 +3,7 @@
 import pytest
 
 from app.combine import combine, same_rows, story
-from app.extract import CONTRADICTED, amount_last, mismatch, number, parse, parse_date
+from app.extract import CONTRADICTED, REDUCED, amount_last, mismatch, number, parse, parse_date
 from app.readings import balancing, repair_digit, vote
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
@@ -215,7 +215,7 @@ def test_an_amount_in_front_moves_only_when_its_rate_divides_it():
 def test_a_reduction_among_the_charges_is_not_a_charge(row):
     doc = documents(BILL.replace("Gloves", row + "\nGloves"))[0]
     assert [line["amount"] for line in doc["lines"]] == [20000, 4000, 5000, 500]
-    assert "Check advance or discount on the bill" in doc["issues"]
+    assert REDUCED in doc["issues"]
 
 
 def test_a_tax_of_nothing_is_nothing_and_a_zero_beside_money_was_misread():
@@ -293,6 +293,6 @@ def test_another_page_can_correct_an_impossible_discharge():
 
 def test_an_advance_printed_above_the_total_does_not_explain_a_lower_net():
     bill = BILL.replace("TOTAL", "Advance receipt no. 12\nTOTAL") + "\nNet payable 28,000.00"
-    assert "Check advance or discount on the bill" in documents(bill)[0]["issues"]
+    assert REDUCED in documents(bill)[0]["issues"]
     bill = BILL + "\nAdvance paid 1,500.00\nNet payable 28,000.00"
-    assert "Check advance or discount on the bill" not in documents(bill)[0]["issues"]
+    assert REDUCED not in documents(bill)[0]["issues"]

@@ -317,7 +317,7 @@ def adjudicate(bundle, member, policy, reading=None):
         issues.append(doubt)
     if limit is not None and remaining > limit:
         apply("4.3", f"Cataract cap × {eyes} eye(s)", limit)
-    notes, uncapped = list(bundle["notes"]), remaining
+    uncapped = remaining
     if remaining > insured:
         apply("1.3", "Sum insured, before prior utilisation", F(insured))
     percent = copay_at(age, terms)
@@ -328,10 +328,12 @@ def adjudicate(bundle, member, policy, reading=None):
         share = (100 - F(str(percent))) / 100
         apply("6.1", label, remaining * share)
         if uncapped > insured:
-            other = rupees(rounded(min(F(insured), uncapped * share)))
-            notes.append(
-                "The sum insured is applied before the co-pay, because §6.1 comes after all "
-                f"other deductions. If §1.3 were applied last, the payable would be {other}"
+            other = min(F(insured), uncapped * share)
+            issues.append(
+                "Choose the order of the sum insured and the co-pay, which the policy leaves open. "
+                f"Sum insured first (§6.1) pays {rupees(remaining)}, the amount shown. "
+                f"Co-pay first (§1.3) pays {rupees(other)}, "
+                f"{rupees(other - remaining)} more"
             )
     share_out(lines, steps, subtotal, remaining)
     amount = rounded(remaining)
@@ -354,7 +356,7 @@ def adjudicate(bundle, member, policy, reading=None):
         lines=lines,
         steps=steps,
         issues=issues,
-        notes=notes,
+        notes=bundle["notes"],
         why=why,
         interpretation=reading,
         age=age,

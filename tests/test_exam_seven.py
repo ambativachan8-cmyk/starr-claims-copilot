@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app import clauses, config, vision
 from app.combine import combine
 from app.database import SessionFactory, create_tables
-from app.extract import CONTRADICTED, parse
+from app.extract import CONTRADICTED, REDUCED, parse
 from app.main import app
 from app.models import EvalJob, new_job_id
 from app.readings import outvoted
@@ -83,7 +83,7 @@ def test_zeros_that_ocr_reads_as_letters_or_eights():
     assert amounts(doc) == [2000, 1500.5, 499.5] and doc["issues"] == []
     # A concession of any size is still an officer's business.
     real = documents(text.replace("CONCESSION 8.00", "CONCESSION 800.00"))[0]
-    assert "Check advance or discount on the bill" in real["issues"]
+    assert REDUCED in real["issues"]
 
 
 def test_one_misread_digit_cannot_hide_a_forged_total():

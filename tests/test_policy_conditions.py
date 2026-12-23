@@ -222,13 +222,17 @@ def test_two_calculators_agree_on_made_up_claims(count=700, seed=2026):
     for _ in range(count):
         claim = made_up(rng)
         result, trace = by_desk(claim)
-        assert not trace["issues"] and not result["fraud_flags"], (claim, trace["issues"])
-        assert (result["decision"], result["payable_amount"]) == by_hand(claim), claim
+        assert not result["fraud_flags"], claim
+        decision, payable = by_hand(claim)
+        if {"1.3", "6.1"} <= {step["code"] for step in trace["steps"]}:
+            decision = "query"  # an officer chooses which comes first
+        assert (decision == "query") == bool(trace["issues"]), (claim, trace["issues"])
+        assert (result["decision"], result["payable_amount"]) == (decision, payable), claim
         lines = [line["payable"] for line in trace["lines"]]
         assert sum(lines) == result["payable_amount"] and min(lines) >= 0
         seen |= {step["code"] for step in trace["steps"]} | {result["decision"]}
     # Every rule took part, so agreement means something.
-    assert seen == {"4.3", "1.3", "6.1", "approve", "partial", "reject"}
+    assert seen == {"4.3", "1.3", "6.1", "approve", "partial", "reject", "query"}
 
 
 # How the policy may say it. Ages are completed years at admission.
@@ -326,16 +330,22 @@ def test_a_co_pay_with_a_condition_or_two_answers_reaches_an_officer(clause):
 
 
 @pytest.mark.parametrize(
-    "rows, told, insured",
-    [([("Pharmacy", 60000)], "Cataract right eye", 500000), ([("Pharmacy", 60000)], "Flu", 50000)],
+    "rows, told, insured, settled",
+    [
+        ([("Pharmacy", 60000)], "Cataract right eye", 500000, "partial"),
+        # "Other deductions" may or may not include the sum insured, so this one is asked.
+        ([("Pharmacy", 60000)], "Flu", 50000, "query"),
+    ],
 )
-def test_a_co_pay_that_does_not_say_it_comes_last_stops_only_at_a_cap(rows, told, insured):
+def test_a_co_pay_that_does_not_say_it_comes_last_stops_only_at_a_cap(
+    rows, told, insured, settled
+):
     """10% off 60,000 and then the cap pays more than the cap and then 10% off."""
     silent = {"6.1": "A co-payment of 10% applies to every claim."}
     last = {"6.1": "A co-payment of 10% applies to every claim, after all other deductions."}
     member = dict(told=told, SumInsured=str(insured))
     assert outcome(rows, wording=silent, **member)[0] == "query"
-    assert outcome(rows, wording=last, **member)[0] == "partial"
+    assert outcome(rows, wording=last, **member)[0] == settled
     assert outcome([("Pharmacy", 1000)], wording=silent, **member) == ("partial", 900)
 
 

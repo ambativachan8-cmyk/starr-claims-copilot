@@ -144,6 +144,8 @@ def check_cover(bundle, member, terms, reading):
     early, _ = eligibility(fields, clinical, member, terms, " · ".join(present))
     if not denied and early == "3.1":
         issues.append("Check clause 3.1: the accident named may be an old one")
+    if denied == "3.1" and re.search("fracture", clinical, re.I):
+        issues.append("Check clause 3.1: a bone weakened by disease may still break in an accident")
     # The diagnosis may be unreadable while the history still names excluded care.
     told = without_denials(narrative)
     if denied != "5.2" and re.search(EXCLUDED_CARE, told, re.I):

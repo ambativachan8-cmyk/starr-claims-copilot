@@ -90,7 +90,7 @@ UNREADABLE = "Unreadable bill row"
 REPAIRED = "Confirm the amount corrected to make the bill add up"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
 PAISE = "Fractional line requires paise review"
-REDUCED = "Check advance or discount on the bill"
+REDUCED = "Check advance or discount on the bill. The amount shown does not subtract it"
 CONTINUED = r"\bcont(?:d|inued)?\b\W*(?:on|to|from)\W+(?:page|sheet|next)\b"
 # "Page | of 2" is a misread "Page 1 of 2".
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"

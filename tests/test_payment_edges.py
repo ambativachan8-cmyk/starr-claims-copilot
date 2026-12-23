@@ -69,7 +69,9 @@ def test_the_sum_insured_is_the_ceiling_and_the_co_pay_comes_after_it(born, paya
     # Room 10,000 + nursing 2,000 + pharmacy 6,00,000 is above the sum insured of 5,00,000.
     bill = BILL.replace("5,000.00", "600,000.00").replace("29,500", "624,500")
     result = decide(bill, DateOfBirth=born)
-    assert (result.decision, result.payable_amount) == ("partial", payable)
+    # Which comes first is not settled by the policy, so an officer chooses when both apply.
+    decision = "query" if payable == 450000 else "partial"
+    assert (result.decision, result.payable_amount) == (decision, payable)
 
 
 def test_half_a_rupee_rounds_up_on_each_reduced_line():

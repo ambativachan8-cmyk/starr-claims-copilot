@@ -213,7 +213,9 @@ The desk has run at <https://starr.34-93-14-134.sslip.io> since 22 December, on 
 - Hold each room to its own limit when a stay in several rooms goes to an officer. The amount shown had been the full bill.
 - Do not take "GST on room" for a second room.
 - Show one cataract limit when the procedure names one eye. An officer still checks.
-- Show the other amount when the order of the sum insured and the co-pay changes the payment.
+- Ask an officer when the order of the sum insured and the co-pay changes the payment, and show both amounts and the difference. The desk had settled it alone.
+- Ask an officer before refusing a bone broken by disease in the first month.
+- Say that an advance or a discount is not subtracted from the amount shown.
 - Stop treating a fracture caused by disease as an accident.
 - Look again at a handwritten bill that does not add up, in larger parts. The new reading counts only when it adds up to the total seen before.
 - Remove the PostgreSQL driver, which nothing used, and a second way to run the desk locally.

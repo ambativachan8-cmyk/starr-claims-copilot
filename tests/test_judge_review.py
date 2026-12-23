@@ -126,10 +126,18 @@ def test_one_named_eye_is_shown_with_one_cap_and_still_checked():
     assert settle(rows, days=(15, 16), **eyes)[:2] == ("query", 40000)
 
 
-@pytest.mark.parametrize("born, notes", [("1950-01-01", 1), ("1980-01-10", 0)])
-def test_the_officer_sees_the_other_order_of_ceiling_and_co_pay(born, notes):
-    rows = [("Surgeon fees", 150000), ("Implants", 70000)]
+@pytest.mark.parametrize("born, asks", [("1950-01-01", True), ("1980-01-10", False)])
+def test_an_officer_chooses_the_order_of_ceiling_and_co_pay(born, asks):
+    rows = [("Surgeon fees", 150000), ("Implants", 60000)]
     member = dict(SumInsured="200000", DateOfBirth=born, days=(15, 20))
-    _, payable, trace = settle(rows, **member)
-    assert payable == (180000 if notes else 200000)
-    assert sum("the payable would be ₹1,98,000" in note for note in trace["notes"]) == notes
+    decision, payable, trace = settle(rows, **member)
+    assert (decision, payable) == (("query", 180000) if asks else ("partial", 200000))
+    choice = "pays ₹1,80,000, the amount shown. Co-pay first (§1.3) pays ₹1,89,000, ₹9,000 more"
+    assert any(choice in issue for issue in trace["issues"]) == asks
+
+
+def test_a_bone_broken_by_disease_in_the_first_month_is_checked_before_it_is_refused():
+    ill = dict(diagnosis="Pathological fracture of femur", FirstPolicyStartDate="2026-06-10")
+    decision, payable, trace = settle([("Surgeon fees", 50000)], **ill)
+    assert (decision, payable) == ("query", 0)
+    assert any("clause 3.1" in issue for issue in trace["issues"])
