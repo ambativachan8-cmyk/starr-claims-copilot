@@ -174,7 +174,9 @@ answered. After the desk discarded its token it got a fresh one at once. No loca
 downloaded or started. GitHub runs the whole Compose stack on every push with a pretend Google, AWS
 and model.
 
-**Not verified** on the server yet: the hourly renewal, and recovery after a reboot.
+**Hourly renewal, checked on 23 December:** a copy of the desk made one model call, waited 68 minutes until the first key had expired, and called again. A new key had replaced the old one and the model answered.
+
+**Not verified** on the server yet: recovery after a reboot.
 
 ## 3. Where claim data goes
 
