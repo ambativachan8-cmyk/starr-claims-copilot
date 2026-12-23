@@ -32,6 +32,8 @@ NOT_AN_ILLNESS = r"\b(?:hospital|department|dept|division|unit|ward|clinic|centr
 
 # First match wins. A bill mentions discharge dates and a summary mentions prescriptions.
 PAGE_KINDS = [
+    # An annexure repeats charges of the bill. Counting it would pay them twice.
+    ("other", r"break-?\s?up only|items are already included"),
     (
         "bill",
         r"final bill|hospital(?:i[sz]ation)? bill|in-?patient bill|bill of supply|statement of [a-z ]*charges|\bbill ref|\binvoice\b|\bbill (?:no|number)|grand total|(?:particulars|description).*(?:amount|\bqty\b|\brate\b)"

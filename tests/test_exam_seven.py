@@ -25,6 +25,12 @@ def test_every_kind_of_bill_is_a_bill(title):
     assert page["kind"] == "bill"
 
 
+def test_a_break_up_of_the_bill_is_not_a_second_bill():
+    text = "Break-up only. These items are already included in the abstract on page 1.\n"
+    text += "Particulars Qty Rate Amount\nTablet A 2 50.00 100.00\nTotal 100.00"
+    assert documents(text)[0]["kind"] == "other"
+
+
 def cells(*columns):
     """A row of (left edge, text) cells."""
     placed = [[left, text, left + 9 * len(text)] for left, text in columns]
