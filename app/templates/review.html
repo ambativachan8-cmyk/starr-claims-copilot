@@ -59,7 +59,7 @@
 <label>Reason for accepting or overriding<textarea name="reason" required minlength="3" maxlength="500"></textarea></label>
 <button>Save officer decision</button></form>{% endif %}
 <p>Core · {{job.sync}}{% if hook_only %} · Claims from the evaluation API are never sent to the core. Upload a claim to try it.{% elif not writes %} · Sending is switched off{% endif %}</p>
-{% if job.receipt %}<pre>{{job.receipt|tojson(indent=2)}}</pre>{% endif %}</section>
+{% if job.receipt %}{% set held = job.receipt.status or {} %}{% if held.ReferenceNumber %}<p>The core holds {{held.Status|lower}}{% if held.PayableAmount %} · ₹{{held.PayableAmount}}{% endif %} · reference {{held.ReferenceNumber}}</p>{% endif %}<details><summary>Core reply</summary><pre>{{job.receipt|tojson(indent=2)}}</pre></details>{% endif %}</section>
 <section>{{activity()}}
 <details><summary>Processing time</summary>{% for step,seconds in t.times.items() %}<p>{{stages[step]}} · {{seconds|round(2)}} s</p>{% endfor %}<p>Model cost · ₹{{'%.2f'|format(t.model_inr or 0)}}</p></details></section>
 </div>
