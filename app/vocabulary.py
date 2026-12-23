@@ -26,6 +26,10 @@ NO_COLON_NEEDED = r"name of (?:the )?(?:patient|insured|member)|(?:patient|insur
 # A doctor's short form for the diagnosis. In a scan report it means something else.
 SHORT_DIAGNOSIS = r"d/?x|imp(?:ression)?"
 
+SUMMARY_TITLE = r"discharge (?:summary|card|certificate|record|note|sheet|slip|letter)|summary (?:at|of|on) (?:discharge|(?:the )?(?:hospital )?stay)"
+# What else can stand under that title when no illness does.
+NOT_AN_ILLNESS = r"\b(?:hospital|department|dept|division|unit|ward|clinic|centre|center|copy|original|duplicate|confidential|road|nagar|general (?:medicine|surgery))\b"
+
 # First match wins. A bill mentions discharge dates and a summary mentions prescriptions.
 PAGE_KINDS = [
     (
@@ -34,7 +38,7 @@ PAGE_KINDS = [
     ),
     (
         "discharge",
-        r"discharge (?:summary|card|certificate|record|note|sheet|slip|letter)|summary (?:at|of|on) (?:discharge|(?:the )?(?:hospital )?stay)|diagnosis\s*:",
+        rf"{SUMMARY_TITLE}|diagnosis\s*:",
     ),
     ("id", r"sum insured|member id|starr health insurance"),
     ("other", r"laboratory|\blab\b|diagnostics lab|reference range|haemoglobin"),
@@ -86,7 +90,11 @@ EXPENSES = [
         # Medicines and blood by group, tests by short name.
         r"|antibiotic|analgesic|steroid|heparin|inotrop|saline|dextrose|\bfluids?\b|platelet|\bplasma\b|\b(?:prbc|ffp)\b|\b(?:cbc|lft|kft|rft|crp|esr|ns1|igm)\b|\bcxr\b|biometry|troponin|coagulation|cross-?match|work-?up",
     ),
-    ("room", rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}"),
+    # A bill may name only the category, as in "Semi-private 4 x 5,000".
+    (
+        "room",
+        rf"\broom|accommodation|\bbed\b|\bward\b|\bcabin|{ICU}|^\W*(?:(?:semi\W?)?private|deluxe|twin\W?sharing)\W*$",
+    ),
 ]
 
 # "Acute kidney injury" is an illness, not an accident.

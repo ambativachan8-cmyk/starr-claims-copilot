@@ -24,12 +24,14 @@ from app.vocabulary import (
     INSTITUTION,
     LABELS,
     NO_COLON_NEEDED,
+    NOT_AN_ILLNESS,
     OTHER_LABELS,
     PAGE_KINDS,
     REDUCTION,
     SHORT_DIAGNOSIS,
     STAY_DAYS,
     SUBTOTAL,
+    SUMMARY_TITLE,
     TOTAL,
     LABEL_WORDS,
     expense,
@@ -71,8 +73,10 @@ NAME_AND_AGE = re.compile(
 )
 PLAIN_LABEL = re.compile(rf"\W*({NO_COLON_NEEDED})(?=[\W_])", re.I)
 AMOUNT = r"(?:\d{1,3}(?:, ?\d{2,3})+|\d+)(?:\s?[.,]\s?\d{2}(?!\d))?"
+# OCR knows no rupee sign and reads it as "%", "®" or "€".
+RUPEE = r"(?:rs\.?|inr|[₹%®€])"
 MONEY_ROW = re.compile(
-    rf"^(.*?[a-z].*?)[\s.:~|_©;+=«»–—-]+(?:rs\.?|inr|₹)?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
+    rf"^(.*?[a-z].*?)[\s.:~|_©;+=«»–—-]+{RUPEE}?\s*({AMOUNT})(?:\s?/\s?[-–—~=]?)?(?:(?<=\.\d\d)\s\D{{1,3}}|\s[0Oe@C][0Oer@]?\)?)?[\s|.,]*$",
     re.I,
 )
 TABLE_HEADING = r"\b(?:service|rendered|particulars|description|amount|debit|balance)\b"
@@ -81,7 +85,7 @@ BARE_NUMBER = r"No[.:]*\s+([A-Z]{2,}[-/][\w/-]*\d[\w/-]*)"
 QUANTITY_UNDER = re.compile(rf"\W*(\d{{1,3}})\s?[x×]\s?({AMOUNT})(?=\s|$)", re.I)
 CHARGE_AND_BALANCE = re.compile(rf"(?<![\w,.])({AMOUNT})[\s|=_-]+({AMOUNT})\W*$")
 # The same amount standing alone in its own column.
-MONEY_CELL = re.compile(rf"(?:(?:rs\.?|inr|₹)\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
+MONEY_CELL = re.compile(rf"(?:{RUPEE}\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
 TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:rs\.?|inr|₹)?\W*"
 TAX_ROW = r"\W*(?:[csi]?gst|[o0]st|tax)\b"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
@@ -92,12 +96,21 @@ CONTRADICTED = "A bill row where quantity × rate is not its amount"
 PAGE_OF = r"\b(?:page|sheet)\s*(\d+|[|li])\s*(?:of|/)\s*(\d+)"
 # OCR can split one bill number, as in "SUN/2026/ 91722" or "KIMS-IP-88 136". Its first
 # half would match every other bill from that hospital and accuse honest patients.
-SPLIT_NUMBER = re.compile(r"(?<=[/-])\s+(?=\w)|(?<=\w)\s+(?=[/-]\w)|(?<=\d)\s+(?=\d+$)")
+# "SVP 6619" is one number too.
+SPLIT_NUMBER = re.compile(
+    r"(?<=[/-])\s+(?=\w)|(?<=\w)\s+(?=[/-]\w)|(?<=\d)\s+(?=\d+$)|(?<=^[A-Z]{3})\s+(?=\d{3,}$)"
+)
 # "Bed charges 3 12,500.00 37,500.00 0.00" before a final net column.
 GROSS_LESS_DISCOUNT = re.compile(
     rf"\s(\d{{1,3}})\s+({AMOUNT})\s\W*({AMOUNT})\s\W*({AMOUNT})\W*$"
 )
-QUANTITY_RATE = re.compile(rf"^(.*?)\s+(\d{{1,3}})(?:\s+|\s?[x×][\s.]?)({AMOUNT})$", re.I)
+# The lines of a ruled table can stay between the two, as in "bed | 3] © 11,500".
+QUANTITY_RATE = re.compile(
+    rf"^(.*?)\s+(\d{{1,3}})(?:[\s|\]\[©=—][\s|\]\[.©=—]*|\s?[x×][\s.]?)({AMOUNT})$", re.I
+)
+# "Private room 3 17,400.00 - Nil -" in a tax invoice: quantity, amount before tax, no tax.
+QUANTITY_GROSS = re.compile(rf"\s(\d{{1,3}})\s+({AMOUNT})\s[^\d]*$")
+TIMES_AS_PERCENT = re.compile(rf"(?<![\d.,])(\d{{1,3}})% ?({AMOUNT})(?=\s|$)")
 # Some pharmacies print the amount first: "944.00 Inj. Ceftriaxone 1g 8 118.00".
 AMOUNT_FIRST = re.compile(
     rf"^\W*({AMOUNT})(?:(?<=\.\d\d)|\s?/\s?-)[\s|]+(?=.*[a-z]{{3}})(\S.*)$", re.I
@@ -211,6 +224,29 @@ def boxed_values(rows, index):
                 break
 
 
+def headline(rows):
+    """Some summaries print no labels: the illness stands alone right under the title and the
+    treatment below it. Return both as (field, value, row), or nothing when unsure."""
+    text = " ".join(row["text"] for row in rows)
+    titles = [i for i, row in enumerate(rows[:10]) if re.search(SUMMARY_TITLE, row["text"], re.I)]
+    if not titles or "diagnosis" in repair(text, ["diagnosis"]).casefold():
+        return []  # A label is there, so the illness stands beside it.
+    title, found = rows[titles[0]], []
+    for index, row in enumerate(rows[titles[0] + 1 : titles[0] + 7], titles[0] + 1):
+        left, words, _ = (row.get("cells") or [(0, row["text"], 0)])[0]
+        column = (title.get("cells") or [(0,)])[0][0]
+        if abs(left - column) > 2 * title["h"] or not re.search(r"[a-z]{4}", words, re.I):
+            continue  # a scrap of the side panel
+        if len(words) > 60 or re.search(rf":|[.](?:\s|$)|{NOT_AN_ILLNESS}", words, re.I):
+            return []
+        if ANY_LABEL.match(words):
+            return []
+        found.append((words, index))
+        if len(found) == 2:
+            return [(f, *line) for f, line in zip(("diagnosis", "procedure"), found)]
+    return []
+
+
 def read_value(field, raw):
     """Return a clean value, None when it is not usable, or raise on an impossible date."""
     if field == "diagnosis":
@@ -282,6 +318,10 @@ def parse(rows, page):
             named = re.fullmatch(TOTAL_LABEL, money[1], re.I)
             if named and float(number(money[2])) - doc["total"]["amount"] >= 1:
                 doc["issues"].append("A later total on the bill is higher")
+    if kind == "discharge" and "diagnosis" not in doc["observations"]:
+        for field, value, row in headline(rows):
+            if value := read_value(field, value):
+                doc["observations"].setdefault(field, dict(value=value, page=page, row=row))
     if kind == "bill":
         part = re.search(PAGE_OF, " ".join(row["text"] for row in rows), re.I)
         numbers = part.groups() if part else (1, 1)
@@ -408,12 +448,22 @@ def prove_table(doc):
 
 
 def named_line(doc, index, edge, amount):
-    """The expense is the nearest known wording to the left of its amount."""
-    words = [
-        SERIAL.sub("", text).strip(" |_.:-")
-        for _, text, right in reversed(doc["rows"][index].get("cells", []))
-        if right < edge and re.search(r"[a-z]{2}", text, re.I)
-    ]
+    """The expense is the nearest known wording to the left of its amount. A tilted photo
+    can leave the amount one row below its name."""
+
+    def names(cells):
+        return [
+            SERIAL.sub("", text).strip(" |_.:-")
+            for _, text, right in reversed(cells)
+            if right < edge and re.search(r"[a-z]{2}", text, re.I)
+        ]
+
+    row = doc["rows"][index]
+    words = names(row.get("cells", []))
+    above = doc["rows"][index - 1].get("cells", []) if index else []
+    # The number of a side panel further right is not that row's amount.
+    if not any(MONEY_CELL.fullmatch(t) and right <= edge + row["h"] for _, t, right in above):
+        words += names(above)
     known = [text for text in words if expense(text) != "unknown"]
     label = (known or words or [""])[0]
     return dict(label=label, amount=float(amount), page=doc["page"], row=index)
@@ -440,6 +490,17 @@ def skipped_row(doc):
     return len(gaps) >= 3 and max(gaps) > 1.9 * statistics.median(gaps) > 0
 
 
+def restore_times(text):
+    """OCR reads "4 x 5,000" as "4% 5,000". It was a times sign when the row prints the product."""
+
+    def times(match):
+        product = int(match[1]) * number(match[2])
+        others = text[: match.start()] + " | " + text[match.end() :]
+        return f"{match[1]} x {match[2]}" if has_figure(others, product) else match[0]
+
+    return TIMES_AS_PERCENT.sub(times, text)
+
+
 def amount_last(text):
     """Move a leading amount to the end, where every other bill has it. A second amount on
     the row must be its rate, so it has to divide the first one."""
@@ -453,9 +514,11 @@ def amount_last(text):
     return f"{rest} {first[1]}"
 
 
-def quantity_under(doc, quantity, rate, source):
+def quantity_under(doc, text, source):
     """Some bills print "4 x 5,000" in small type below the name of the expense. The amount
     stands beside either of the two, or OCR lost it, and then the product gives it."""
+    under = QUANTITY_UNDER.match(text)
+    quantity, rate = int(under[1]), number(under[2])
     index, amount = source["row"], quantity * rate
     above = doc["lines"][-1] if doc["lines"] else dict(row=None)
     if above["row"] != index - 1:
@@ -470,8 +533,7 @@ def quantity_under(doc, quantity, rate, source):
         above = dict(label=label or (near or [""])[0], amount=float(amount), **source)
         doc["lines"].append(above)
     doc.setdefault("named", []).append(index - 1)
-    beside = QUANTITY_UNDER.sub("", doc["rows"][index]["text"], count=1)
-    printed = re.fullmatch(rf"\W*({AMOUNT})\W*", beside)
+    printed = re.fullmatch(rf"\W*({AMOUNT})\W*", text[under.end() :])
     if above["amount"] != amount or printed and number(printed[1]) != amount:
         doc["issues"].append(CONTRADICTED)
     elif expense(above["label"]) == "room":
@@ -484,6 +546,7 @@ def quantity_under(doc, quantity, rate, source):
 
 def read_bill_row(doc, text, source, in_table):
     """Add a line, room or total to the bill. Return whether we are inside the table."""
+    text = restore_times(text)
     # "30,000/- Room" is a charge even when the heading above it could not be read.
     if in_table or re.match(r"\W*\d[\d,]*\s?/\s?-\s", text):
         moved = amount_last(text)
@@ -508,8 +571,8 @@ def read_bill_row(doc, text, source, in_table):
         return True
     if re.search(PAGE_OF, text, re.I):
         return in_table
-    if under := QUANTITY_UNDER.match(text):
-        return quantity_under(doc, int(under[1]), number(under[2]), source)
+    if QUANTITY_UNDER.match(text):
+        return quantity_under(doc, text, source)
     money = MONEY_ROW.match(text)
     if not money:
         if in_table and re.search(r"\d", text):
@@ -538,8 +601,12 @@ def read_bill_row(doc, text, source, in_table):
         doc["issues"].append("Check advance or discount on the bill")
         doc["given_back"] = doc.get("given_back", 0) + float(amount)
         return in_table
-    # Before the table only "250.00" or "250/-" can be an expense, never a bare number.
-    if not in_table and not re.search(r"[.,]\s?\d\d$|/\s?\W?\W*$|\d [0Oe]{2}$", text):
+    # Before the table only "250.00" or "250/-" can be an expense, never a bare number. When
+    # the heading was unreadable, a known expense with quantity × rate = amount is one too.
+    columns = QUANTITY_RATE.match(label)
+    proven = columns and known and int(columns[2]) * number(columns[3]) == amount
+    paise = re.search(r"[.,]\s?\d\d$|/\s?\W?\W*$|\d [0Oe]{2}$", text)
+    if not in_table and not paise and not proven:
         return in_table
     if ":" in label:
         return in_table
@@ -567,6 +634,10 @@ def read_bill_row(doc, text, source, in_table):
         elif quantity:
             # One digit misread in both the row and the total still adds up. This does not.
             doc["issues"].append(CONTRADICTED)
+    elif expense(label) == "room" and (columns := QUANTITY_GROSS.search(label)):
+        quantity, gross = int(columns[1]), number(columns[2])
+        if quantity and gross == amount and not amount % quantity:
+            stay = dict(rate=float(amount / quantity))
     label = DATE_AND_CODE.sub("", label).lstrip(" |_.:-[]")
     # Remove a serial number, even when "7" was read as "is" or "(7 |".
     label = SERIAL.sub("", label)
@@ -644,9 +715,9 @@ def amounts(doc):
 def balancing(peers):
     """ "250" was read as "258" once. If only one mix of amounts that were really read adds
     up to a total that every reading agrees on, that mix is what the page says."""
-    totals = {peer[-1] for peer in peers}
+    totals = {peer[-1] for peer in peers} - {None}
     choices = [sorted(set(seen)) for seen in zip(*(peer[:-1] for peer in peers))]
-    if len(totals) != 1 or None in totals or math.prod(map(len, choices)) > 5000:
+    if len(totals) != 1 or math.prod(map(len, choices)) > 5000:
         return None
     total = totals.pop()
     found = [
@@ -681,8 +752,20 @@ def repair_digit(doc):
         if len(found) == 1:
             found[0][0]["amount"] = found[0][1]
             doc["lines"] = lines
-            doc["issues"].append(REPAIRED)  # The second reader or an officer confirms it.
+            if not tax_summary(doc, lines):
+                # The second reader or an officer confirms it.
+                doc["issues"].append(REPAIRED)
             return
+
+
+def tax_summary(doc, lines):
+    """"Taxable value 40,645" and "GST 205" above a total of 40,850 print that total twice.
+    Then a row that misses it was misread, and nobody has to confirm the total."""
+    between = doc["rows"][lines[-1]["row"] + 1 : doc["total"]["row"]]
+    money = [match for row in between if (match := MONEY_ROW.match(row["text"]))]
+    parts = [number(match[2]) for match in money]
+    named = any(re.search("taxable", match[1], re.I) for match in money)
+    return named and len(parts) > 1 and sum(parts) == Decimal(str(doc["total"]["amount"]))
 
 
 def has_figure(text, amount):
@@ -702,15 +785,31 @@ def vote(doc, attempts):
     if proven:
         for line, amount in zip(doc["lines"], proven):
             line["amount"] = amount
-        return
-    for index, line in enumerate(doc["lines"]):
-        seen = [amounts[index] for amounts in peers]
-        rupees = Counter(int(amount) for amount in seen).most_common(1)[0][0]
-        exact = {amount for amount in seen if int(amount) == rupees}
-        line["amount"] = exact.pop() if len(exact) == 1 else float(rupees)
-    repair_digit(doc)
+    else:
+        for index, line in enumerate(doc["lines"]):
+            seen = [amounts[index] for amounts in peers]
+            rupees = Counter(int(amount) for amount in seen).most_common(1)[0][0]
+            exact = {amount for amount in seen if int(amount) == rupees}
+            line["amount"] = exact.pop() if len(exact) == 1 else float(rupees)
+        repair_digit(doc)
     if all(line["amount"].is_integer() for line in doc["lines"]):
         doc["issues"] = [i for i in doc["issues"] if not i.startswith("Fractional")]
+
+
+def heading_number(image):
+    """A tall hospital name on the left makes OCR lose the small lines on its right, where the
+    bill number stands. Read the right half of the heading alone. A smudged row is no use."""
+    from app.pages import read_part
+
+    height, width = image.shape
+    for row in read_part(image[: height // 4, width // 2 :]):
+        text = row["text"].strip(" |")
+        bare = re.fullmatch(BARE_NUMBER, text)
+        found = dict(labelled_values(text)).get("bill_number", "")
+        value = bare[1] if bare else read_value("bill_number", found)
+        if value and row["confidence"] >= 80:
+            return value, row
+    return None
 
 
 def read_document(image, page):
@@ -765,6 +864,12 @@ def read_document(image, page):
     doc, jpeg = reads[-1]
     if doc["kind"] == "bill":
         doc["reads"] = attempts
+        if "bill_number" not in doc["observations"] and (found := heading_number(image)):
+            value, row = found
+            # Point the officer at the whole heading, because this row came from a part of it.
+            doc["rows"].append(dict(row, y=0, h=max(r["y"] for r in doc["rows"][:3]), cells=[]))
+            place = dict(page=page, row=len(doc["rows"]) - 1)
+            doc["observations"]["bill_number"] = dict(value=value, **place)
     # What OCR saw at the other sizes still counts as seen when a model reads the page.
     others = [read["rows"] for read, _ in reads if read is not doc]
     doc["elsewhere"] = [row["text"] for rows in others for row in rows]

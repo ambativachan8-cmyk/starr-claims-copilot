@@ -236,6 +236,11 @@ def read_page(gray, erase=True):
     return best if real_words(best[0]) >= 8 else upright
 
 
+def read_part(gray):
+    """The rows of one part of a page, whose way up is already known."""
+    return ocr(even_light(gray))[0]
+
+
 def ocr(gray, erase=True):
     image = straighten(gray)
     clean = flip_dark_bands(image)
