@@ -85,7 +85,7 @@ EXPENSES = [
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
     (
         "linked",
-        r"nurs|\bsisters?\b|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|medical officer|\bdmo\b|\brounds?\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
+        r"nurs|\bsisters?\b(?!.in.law)|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|medical officer|\bdmo\b|\brounds?\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
         # "Pre-operative blood tests" says when, not what.
         r"|(?<!pre)(?<!pre.)(?<!post)(?<!post.)(?<!peri)(?<!peri.)(?<!intra)(?<!intra.)operat",
     ),

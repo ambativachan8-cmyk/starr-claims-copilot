@@ -105,6 +105,7 @@ def test_one_misread_digit_cannot_hide_a_forged_total():
         ("Private room rent", "room"),
         ("Record room charges", "excluded"),
         ("Ward sister care", "linked"),
+        ("Sister-in-law stay", "unknown"),
         # The policy names none of these, so nobody but an officer may settle them.
         ("Physiotherapy", "unknown"),
         ("Ambulance", "unknown"),
