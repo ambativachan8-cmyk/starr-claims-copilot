@@ -53,6 +53,21 @@ def test_unsupported_answers_are_dropped(claim, monkeypatch, text, cites):
     assert chat.grounded(*claim, "Why?") is None
 
 
+def test_the_billed_rate_is_never_called_the_limit(claim, monkeypatch):
+    reply(monkeypatch, answer="The room limit is ₹10,000 a day.", cites=[cite(claim, "Room stay")])
+    assert chat.grounded(*claim, "What is the room limit?") is None
+    reply(monkeypatch, answer="The room limit is ₹5,000 a day.", cites=[cite(claim, "Plan limit")])
+    assert chat.grounded(*claim, "What is the room limit?")["text"].startswith("The room limit")
+
+
+def test_a_limit_nobody_could_read_is_never_shown_as_a_number(monkeypatch):
+    docs = documents(BILL, SUMMARY)
+    result, trace = adjudicate(combine(docs, MEMBER, {}), MEMBER, None)
+    assert trace["room_limit"] is None and result["decision"] == "query"
+    facts = " ".join(text for text, _ in chat.evidence(trace | dict(docs=docs), result))
+    assert "Plan limit" not in facts and "00,00,000" not in facts
+
+
 def test_chat_survives_a_dead_model(claim, monkeypatch):
     def dead(*args, **options):
         raise httpx.ConnectError("down")
@@ -180,6 +195,7 @@ def test_a_question_about_another_claim_is_refused(claim, monkeypatch, model, qu
         ("Why was Rs2200 deducted?", "Nursing"),
         ("What is the payable amount?", "Proposal: partial, ₹15,300"),
         ("What is the sum insured?", "₹5,00,000"),
+        ("What is the room limit?", "Plan limit for this room: ₹5,000 a day"),
         ("How much was the room rent?", "Room rent: billed ₹20,000"),
         ("What is the patient's phone number?", "couldn't find"),
         ("Is the patient diabetic?", "couldn't find"),

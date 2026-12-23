@@ -61,8 +61,10 @@ def evidence(trace, result):
         facts.append((text, None))
     for room in trace["rooms"]:
         kind = "ICU" if room["icu"] else "Room"
-        text = f"{kind} stay: {rupees(room['rate'])} a day for {room['days']} days"
+        text = f"{kind} stay: billed at {rupees(room['rate'])} a day for {room['days']} days"
         facts.append((text, dict(page=room["page"], row=room["row"])))
+        if trace["room_limit"]:
+            facts.append((f"Plan limit for this room: {trace['room_limit']} a day", None))
     for line in trace["lines"]:
         text = (
             f"Bill line {line['label']}: billed {rupees(line['amount'])}, payable "
@@ -152,6 +154,9 @@ def carried(text, used):
     verdicts = set(VERDICT.findall(text.lower()))
     trusted = verdicts or PAYMENT.search(text.lower())
     known = " ".join(worked_out if trusted else [fact for fact, _ in used])
+    # The model once called the billed rate "the room limit". A limit needs a fact about one.
+    if "limit" in text.lower() and not re.search(r"limit|up to|\bcap", known.lower()):
+        return False
     return (
         bool(known)
         and numbers(text) <= numbers(known)

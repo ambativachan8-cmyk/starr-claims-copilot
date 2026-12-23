@@ -29,7 +29,7 @@
 <p>GetPolicy · Started {{t.member.FirstPolicyStartDate}} · Born {{t.member.DateOfBirth}} · {{t.member.MemberName}}</p></details>{% endif %}
 </section>
 <section id="lines"><h2>Payment ledger</h2>
-{% for room in t.rooms %}<p>{{source(room,('ICU' if room.icu else 'Room') ~ ' ' ~ (room.rate|money) ~ ' a day × ' ~ room.days)}} · Plan limit {{t.room_limit}} a day</p>{% endfor %}
+{% for room in t.rooms %}<p>{{source(room,('ICU' if room.icu else 'Room') ~ ' ' ~ (room.rate|money) ~ ' a day × ' ~ room.days)}} · {% if t.room_limit %}Plan limit {{t.room_limit}} a day{% else %}Plan limit not read{% endif %}</p>{% endfor %}
 <div class="scroll"><table><thead><tr><th>Expense & rule</th><th class="num">Billed</th><th class="num">Payable</th></tr></thead>
 <tbody>{% for l in t.lines %}<tr><td>{{source(l,l.label)}}<small>{{l.reason}}</small>{% for code in l.codes %}<a class="code" href="#c{{code}}">§{{code}}</a> {% endfor %}</td><td class="num">{{l.amount|money}}</td><td class="num"><b>{{l.payable|money}}</b></td></tr>{% endfor %}</tbody>
 <tfoot><tr><th>Total</th><th class="num">{{r.fields.total_billed|money}}</th><th class="num">{{r.payable_amount|money}}</th></tr></tfoot></table></div>

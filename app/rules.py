@@ -111,6 +111,10 @@ def unfamiliar_clauses(policy, denied, has_room, room_cut, cataract):
     ]
 
 
+# Stands in for a room limit we could not read. No room costs this much, and it is never shown.
+UNKNOWN_LIMIT = F(10**9)
+
+
 def rupees(value):
     return "₹" + indian(rounded(value))
 
@@ -249,7 +253,8 @@ def adjudicate(bundle, member, policy, reading=None):
     insured = int(member["SumInsured"]) if member else 0
     # Without a limit we can read, the room is priced as billed and an officer checks it.
     daily, icu_daily = (
-        allowance(terms[key], insured) if key in terms else F(10**9) for key in ("room", "icu")
+        allowance(terms[key], insured) if key in terms else UNKNOWN_LIMIT
+        for key in ("room", "icu")
     )
     daily, ratio, warning = room_ratio(bundle, daily, icu_daily)
     if warning:
@@ -325,7 +330,7 @@ def adjudicate(bundle, member, policy, reading=None):
         why=why,
         interpretation=reading,
         age=age,
-        room_limit=rupees(daily),
+        room_limit=rupees(daily) if daily < UNKNOWN_LIMIT else None,
         ratio=str(ratio),
         policy=policy,
         needed=sorted(needed),
