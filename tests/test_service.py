@@ -208,10 +208,11 @@ def test_officer_can_approve_without_incidentals(proposal, mode):
                 status="ready",
                 result=result,
                 trace=dict(
+                    times={},
                     lines=[
                         dict(amount=9900.0, codes=["2.1"]),
                         dict(amount=100.0, codes=["5.1"]),
-                    ]
+                    ],
                 ),
             )
         )

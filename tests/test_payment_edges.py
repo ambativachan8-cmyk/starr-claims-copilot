@@ -4,6 +4,7 @@ the payment rules on purpose and seeing that no test noticed."""
 import pytest
 
 from app.extract import combine
+from app.policy import limits_in_use, terms, wording
 from app.rules import adjudicate, second_opinion, unchecked_wait
 from scripts.sample_policy import policy
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
@@ -140,3 +141,53 @@ def test_the_model_can_question_the_first_thirty_days_only_while_they_run(start,
     # The rules saw an accident and the model did not.
     found = second_opinion({}, None, fields, "Fall at home", member, terms)
     assert bool(found) == waiting
+
+
+def test_two_eyes_below_both_caps_pay_what_was_billed_and_no_more():
+    # Room 12,000 + nursing 2,400 + pharmacy 45,000 is above one cap and below two.
+    bill = BILL.replace("5,000.00", "45,000.00").replace("29,500", "69,500")
+    assert decide(bill, EYES.format("both eyes"), Plan="FAMILY").payable_amount == 59400
+
+
+def test_an_unreadable_diagnosis_is_never_a_denial():
+    blank = SUMMARY.replace("Diagnosis: Pneumonia", "~~ ~~")
+    result = decide(summary=blank, FirstPolicyStartDate="2026-06-01")
+    assert (result.decision, result.payable_amount) == ("query", 15300)
+
+
+def test_a_room_without_a_rate_or_a_discharge_date_needs_an_officer():
+    bill = BILL.replace("Room: Single @ Rs 10,000/day x 2\n", "")
+    bill = bill.replace("Discharged: 2026-06-17\n", "")
+    summary = SUMMARY.replace("\nDate of discharge: 2026-06-17", "")
+    data = combine(documents(bill, summary), MEMBER, {})
+    assert "Verify room rate × days" in adjudicate(data, MEMBER, policy())[1]["issues"]
+
+
+def test_a_fraud_flag_cites_the_clause_on_wrong_papers():
+    forged = trace_of(BILL.replace("29,500", "45,500"))
+    assert "7.4" in forged["needed"] and "7.4" not in trace_of()["needed"]
+
+
+def test_the_model_reading_cataract_surgery_points_at_its_cap():
+    fields, terms = dict(admission_date="2030-01-01"), policy()["terms"]
+    care = {"3.2": dict(policy="cataract", record="lens removal")}
+    found = second_opinion(care, None, fields, "Lens removal", MEMBER, terms)
+    assert any("4.3" in point for point in found)
+
+
+def test_a_percentage_limit_is_shown_as_the_percentage():
+    room = (
+        "Room rent is payable up to 1.5% of the Sum Insured per day for a normal room "
+        "and INR 9,000 per day for ICU."
+    )
+    found, unfamiliar = terms({"4.1": dict(text=room)})
+    limits = limits_in_use(dict(terms=found, unfamiliar=unfamiliar))
+    assert limits["Normal room, per day"] == ("4.1", 1.5)
+    assert limits["ICU, per day"] == ("4.1", 9000)
+    assert limits["Cataract, per eye"] == ("4.3", None)  # this policy has no such clause
+
+
+@pytest.mark.parametrize("plan", ["../SMART", "SMART/..", ""])
+def test_a_plan_name_cannot_point_at_another_file(tmp_path, plan):
+    with pytest.raises(ValueError, match="Unknown plan"):
+        wording(tmp_path, plan)
