@@ -6,7 +6,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.config import DATABASE_URL
 
 # SQLite blocks use from a second thread by default; our worker runs in its own
-# thread, so we switch that check off. Postgres needs no extra arguments.
+# thread, so we switch that check off.
 connect_arguments = (
     {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 )

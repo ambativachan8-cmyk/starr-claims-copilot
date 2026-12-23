@@ -37,9 +37,7 @@ python -m venv .venv
 
 Set environment values from [.env.example](.env.example) before starting. Use private environment injection on synced machines. Use the organizer's SOAP_USER and SOAP_PASSWORD for sandbox lookups. Missing membership or policy wording sends the proposal to review. Put Tesseract on PATH, at the standard Windows installation path, or set TESSERACT to the executable.
 
-**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. EVALUATOR_PASSWORD adds the login `evaluator`, which reaches only synthetic trial claims. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
-
-For this Windows workspace, `.\.venv\Scripts\python -m scripts.local` runs a separate loopback-only configuration. It reads sandbox access from the pack README into process memory, sets local storage under %LOCALAPPDATA%/StarrReview, permits only the local fixture server in addition to normal HTTPS, and disables all decision pushes. Run one server at a time. The model is a separate process.
+**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. EVALUATOR_PASSWORD adds the login `evaluator`, which reaches only synthetic trial claims. Claims sent through the evaluation API stay with the officers, so upload a claim at the desk to follow it there. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
 
 ## Local policy reader
 
@@ -88,8 +86,6 @@ Set EVAL_HOOK_ENABLED=true. On a released host, set PUBLIC_BASE_URL to its exact
 The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields and fraud_flags. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job. A failed job runs again, and a new release analyses the claim afresh.
 
 ```powershell
-# From a second terminal, with scripts.local running and a fresh test state
-.\.venv\Scripts\python -m scripts.probe --local 8
 # For an approved release, use a new private input JSON and the actual HTTPS base
 .\.venv\Scripts\python -m scripts.probe --base https://your-approved-host.example --request ..\private-request.json
 # Native process environment must contain the SOAP credentials and LLM_ENABLED

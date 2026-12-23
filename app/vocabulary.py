@@ -74,6 +74,7 @@ EXCLUDED_ITEMS = {
     "telephone charges": r"telephone|\bphone\b|\b(?:std|isd)\b|\blocal calls?\b",
     "cosmetic charges": r"cosmetic(?! surg)",
 }
+THEATRE = r"surg|theatre|operat|\bo\.?t\b"
 # Policy treatment of an expense. Order matters: "diet charges for attendant" is not food
 # therapy and "operation room" is not a bed.
 EXPENSES = [
@@ -83,6 +84,13 @@ EXPENSES = [
         rf"^(?!.*(?:non-?\s?medical|{ATTENDANT}|glove)).*(?:pharmac|medicines\b|\bdrugs?\b|consumable|disposable)",
     ),
     ("excluded", rf"{'|'.join(EXCLUDED_ITEMS.values())}|non-?\s?medical"),
+    # An implant or a test stays itself where the line also says when or where it was used, as
+    # in "Implant (OT)". The work comes first in "OT charges for implant".
+    (
+        "covered",
+        rf"^(?!.*(?:surgeon|doctor|\bfees?\b|nurs|visit|consult|ana?esthe))(?:(?!{THEATRE}).)*"
+        rf"(?:\bimplants?|\bblood tests?|\bx-?rays?)\b(?!\s+(?:{THEATRE}|remov|fix|insert))",
+    ),
     (
         "linked",
         r"nurs|\bsisters?\b(?!.in.law)|doctor|consult|physician|\bvisit|surgeon|surgery|\bresident\b|\brmo\b|medical officer|\bdmo\b|\brounds?\b|intensivist|ana?esthe|\bo\.?t\b|theatre"
@@ -105,7 +113,7 @@ EXPENSES = [
 ]
 
 # "Acute kidney injury" is an illness, not an accident.
-ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bslipped (?:in|on|at|from|and|while)\b|\bgir ga?y|#\s?(?:nof|neck|shaft|femur|tibia|fibula|radius|ulna|humerus|clavicle|hip|rib|ankle|wrist|patella)\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
+ACCIDENT = r"(?<!vascular )accident|traumatic|\btrauma\b|(?<!pathological )(?<!pathologic )fracture|(?<!kidney )(?<!liver )(?<!lung )\binjur|\bburns?\b|laceration|dislocation|\bfell\b|\bslipped (?:in|on|at|from|and|while)\b|\bgir ga?y|#\s?(?:nof|neck|shaft|femur|tibia|fibula|radius|ulna|humerus|clavicle|hip|rib|ankle|wrist|patella)\b|\bfall (?:from|at|on|down)|road traffic|\brta\b|\b(?:dog|snake) bite"
 # A signature line repeats the hospital's name, as in "For Satguru Trauma Centre".
 INSTITUTION = r"\b[a-z]+(?:\W+\w+)?\W+(?:centre|center|clinic|institute)\b|\b(?:trauma|accident|burns?|fracture|stone|cosmetic)\W+hospital\b"
 # Care that clause 5.2 never covers.

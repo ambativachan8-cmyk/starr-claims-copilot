@@ -107,7 +107,8 @@ def test_two_different_rooms_above_their_limits_need_an_officer():
     rooms = "ICU (1 days @ Rs 14,000) 14,000.00\nWard bed (1 days @ Rs 6,000) 6,000.00"
     bill = BILL.replace("Room: Single @ Rs 10,000/day x 2\n", "")
     trace = trace_of(bill.replace("Room rent 20,000.00", rooms))
-    assert "Verify room details or multiple stays" in trace["issues"]
+    warning = "Verify room details or multiple stays. The amount shown is before any room limit"
+    assert warning in trace["issues"]
 
 
 def test_the_wording_of_another_plan_pays_nothing():

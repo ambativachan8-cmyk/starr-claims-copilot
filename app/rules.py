@@ -74,7 +74,11 @@ def room_ratio(bundle, daily, icu_daily):
     billed = [line["amount"] for line in rents]
     mixed = len(names) > 1 and min(billed) < max(billed) > daily
     if len(bundle["rooms"]) != 1 or len(wards) > 1 or len(stays) > 1 or mixed:
-        return daily, F(1), "Verify room details or multiple stays"
+        return (
+            daily,
+            F(1),
+            "Verify room details or multiple stays. The amount shown is before any room limit",
+        )
     room, warning = bundle["rooms"][0], None
     rent = sum(F(str(line["amount"])) for line in rents)
     if room["icu"]:
