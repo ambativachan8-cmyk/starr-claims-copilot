@@ -11,12 +11,14 @@ import pytest
 from PIL import Image
 
 from app import config, files, vision, worker
+from app.combine import combine, join_bills
 from app.database import SessionFactory, create_tables
-from app.extract import amounts, combine, join_bills, mismatch, parse, vote
+from app.extract import mismatch, parse
 from app.jobs import enqueue
 from app.models import EvalJob
 from app.pages import read_page, render
 from app.pipeline import analyze, usable
+from app.readings import amounts, vote
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
 
 
@@ -370,7 +372,7 @@ def test_table_is_proven_by_its_total():
 
 
 def test_total_chooses_between_readings():
-    from app.extract import balancing
+    from app.readings import balancing
 
     reads = [[4000, 258, 4250], [4008, 250, 4250], [4000, 258, 4250]]
     assert balancing(reads) == (4000, 250)

@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pymupdf
 import pytest
 
-from app.extract import combine
+from app.combine import combine
 from app.policy import terms, wording
 from app.rules import adjudicate
 from scripts.sample_policy import clause_texts, policy

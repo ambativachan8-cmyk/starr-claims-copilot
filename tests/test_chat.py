@@ -6,10 +6,10 @@ import httpx
 import pytest
 
 from app import chat, config, desk
-from app.extract import combine
+from app.combine import combine
 from app.rules import adjudicate
-from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 from scripts.sample_policy import policy
+from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 
 @pytest.fixture

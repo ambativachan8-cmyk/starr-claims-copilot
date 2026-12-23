@@ -4,18 +4,9 @@ import cv2
 import numpy as np
 import pytest
 
-from app import extract
-from app.extract import (
-    REPAIRED,
-    balancing,
-    headline,
-    mismatch,
-    parse,
-    read_value,
-    repair_digit,
-    restore_times,
-    vote,
-)
+from app import extract, readings
+from app.extract import REPAIRED, headline, mismatch, parse, read_value, restore_times
+from app.readings import balancing, repair_digit, vote
 from tests.test_bill_traps import settle
 from tests.test_rules import documents
 
@@ -156,7 +147,7 @@ def test_the_paise_of_a_tax_row_leave_with_that_row():
     text = TAXED.replace("1,925.00", "7,925.00")
     doc = documents(text.format("GST 205.24\n"))[0]
     assert "Fractional line requires paise review" in doc["issues"]
-    vote(doc, [extract.amounts(doc)])
+    vote(doc, [readings.amounts(doc)])
     assert [line["amount"] for line in doc["lines"]] == [2700, 4305, 7925]
     assert doc["issues"] == []
 
@@ -216,10 +207,10 @@ def test_a_bill_number_in_the_corner_is_read_from_its_half_alone():
     image = np.full((2000, 1450), 255, np.uint8)
     draw(image, "Example Valley Hospital", 60, 130, 1.5)
     draw(image, "No. EVH-IP-26/10447", 1000, 150, 0.9)
-    found, row = extract.heading_number(cv2.imencode(".jpg", image)[1].tobytes())
+    found, row = readings.heading_number(cv2.imencode(".jpg", image)[1].tobytes())
     assert found == "EVH-IP-26/10447" and "EVH" in row["text"]
     blank = np.full((2000, 1450), 255, np.uint8)
-    assert extract.heading_number(cv2.imencode(".jpg", blank)[1].tobytes()) is None
+    assert readings.heading_number(cv2.imencode(".jpg", blank)[1].tobytes()) is None
 
 
 def reading(*rows, total="9,000", **facts):
@@ -232,7 +223,7 @@ def reading(*rows, total="9,000", **facts):
 def test_an_extra_scrap_must_not_move_the_amounts_to_other_names():
     # The first reading lost the pharmacy. The others gained a scrap of 7 at the top.
     doc, _ = reading("Nursing 4,000", "Surgeon 3,000", "Room rent 2,000", total="9,500")
-    ours, scrap = extract.amounts(doc), [7, 4000, 3000, 9500]
+    ours, scrap = readings.amounts(doc), [7, 4000, 3000, 9500]
     vote(doc, [ours, scrap, scrap])
     assert [line["amount"] for line in doc["lines"]] == [4000, 3000, 2000]
 
@@ -240,7 +231,7 @@ def test_an_extra_scrap_must_not_move_the_amounts_to_other_names():
 def test_a_row_lost_in_one_reading_comes_back_from_another():
     # 4,000 + 3,000 leaves 2,000 of the 9,000. Another reading saw it beside the pharmacy.
     doc, _ = reading("Nursing 4,000", "Surgeon 3,000")
-    extract.restore_row(doc, [reading("Nursing 4,000", "Pharmacy 2,000")])
+    readings.restore_row(doc, [reading("Nursing 4,000", "Pharmacy 2,000")])
     assert [line["amount"] for line in doc["lines"]] == [4000, 3000, 2000]
     assert REPAIRED in doc["issues"]
 
@@ -253,22 +244,22 @@ def test_a_lost_row_takes_the_name_printed_just_above_its_amount():
     doc = parse(page(heading, nursing, total), 0)
     name, amount = [(0, "Consumables", 150)], [(0, "Sar", 40), (350, "1,000.00", 400)]
     other = parse(page(heading, nursing, name, amount, total), 0)
-    extract.restore_row(doc, [(other, b"")])
+    readings.restore_row(doc, [(other, b"")])
     assert [(line["label"], line["amount"]) for line in doc["lines"]][1] == ("Consumables", 1000)
 
 
 def test_a_forged_total_is_not_explained_by_a_row_we_already_have():
     doc, _ = reading("Nursing 4,000", "Surgeon 3,000", total="11,000")
-    extract.restore_row(doc, [reading("Nursing 4,000", "Surgeon 3,000", total="11,000")])
+    readings.restore_row(doc, [reading("Nursing 4,000", "Surgeon 3,000", total="11,000")])
     assert len(doc["lines"]) == 2 and mismatch(doc)
 
 
 def test_readings_that_disagree_on_a_date_are_not_settled():
     first = reading("Nursing 9,000", discharge_date="2026-06-17")
     second = reading("Nursing 9,000", discharge_date="2028-06-17")
-    assert extract.agreed([first]) and not extract.agreed([first, second])
-    assert extract.agreed([first, second, first])
-    assert extract.fact_votes("discharge_date", [first, second, first])["2026-06-17"] == 2
+    assert readings.agreed([first]) and not readings.agreed([first, second])
+    assert readings.agreed([first, second, first])
+    assert readings.fact_votes("discharge_date", [first, second, first])["2026-06-17"] == 2
 
 
 def test_the_majority_of_the_readings_gives_the_date(monkeypatch):
@@ -284,7 +275,7 @@ def test_the_majority_of_the_readings_gives_the_date(monkeypatch):
         return [dict(text=t, y=i * 30, h=20, cells=[]) for i, t in enumerate(lines)], b""
 
     monkeypatch.setattr(pages, "read_page", fake)
-    doc, _ = extract.read_document(np.zeros((40, 40), np.uint8), 0)
+    doc, _ = readings.read_document(np.zeros((40, 40), np.uint8), 0)
     assert doc["observations"]["discharge_date"]["value"] == "2026-06-17"
     assert len(texts) == 6  # Two readings against one settle it.
 
@@ -297,13 +288,13 @@ def test_two_amounts_with_a_comma_between_are_two_amounts():
 
 def test_a_note_about_the_next_page_is_no_charge():
     doc = documents(HEAD + "Page 1 of 2\nParticulars Amount\nNursing 4,000\ncontd. on page 2")[0]
-    assert [line["amount"] for line in doc["lines"]] == [4000] and extract.settled(doc)
+    assert [line["amount"] for line in doc["lines"]] == [4000] and readings.settled(doc)
 
 
 def test_the_last_page_of_a_bill_must_show_its_total():
     text = HEAD + "Page {} of 2\nParticulars Amount\nNursing 4,000"
-    assert extract.settled(documents(text.format(1))[0])
-    assert not extract.settled(documents(text.format(2))[0])
+    assert readings.settled(documents(text.format(1))[0])
+    assert not readings.settled(documents(text.format(2))[0])
 
 
 def test_a_total_with_a_smudged_leader_is_still_the_total():
@@ -346,7 +337,7 @@ def test_a_side_panel_is_found_and_read_apart_from_the_table(on_the_right):
     for index, (name, amount) in enumerate(rows):
         draw(image, name, table, 310 + index * 66, 0.9)
         draw(image, amount, table + 700, 310 + index * 66, 0.9)
-    doc, _ = extract.read_document(image, 0)
+    doc, _ = readings.read_document(image, 0)
     # 9,000 + 2,000 + 5,000 + 1,000 = 17,000
     assert [line["amount"] for line in doc["lines"]] == [9000, 2000, 5000, 1000]
     facts = {field: item["value"] for field, item in doc["observations"].items()}
@@ -362,4 +353,4 @@ def test_a_rate_in_the_side_panel_is_no_charge():
 
 def test_an_ordinary_heading_is_no_side_panel():
     plain = page([(0, "Patient", 60), (200, "Example Person", 400)], [(0, "Policy", 60), (200, "S-123", 300)])
-    assert extract.side_panel(plain) is None
+    assert readings.side_panel(plain) is None

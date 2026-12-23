@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app import clauses, config, pipeline, vision
-from app.extract import combine
+from app.combine import combine
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 LINES = [

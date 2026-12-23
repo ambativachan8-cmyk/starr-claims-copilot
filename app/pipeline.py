@@ -10,15 +10,14 @@ from time import perf_counter
 
 import cv2
 
-from app import config
-from app.extract import combine, read_document
+from app import config, vision
+from app.clauses import SPENT, cost_inr, interpret
+from app.combine import combine
+from app.files import MAX_BATCH, MAX_FILE
 from app.pages import render
 from app.policy import wording
+from app.readings import read_document
 from app.rules import adjudicate
-from app.files import MAX_BATCH, MAX_FILE
-from app import vision
-from app.clauses import SPENT, cost_inr, interpret
-
 
 READERS = min(4, os.cpu_count() or 1)
 

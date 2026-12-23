@@ -5,12 +5,12 @@ import pytest
 from defusedxml.ElementTree import fromstring
 
 from app import clauses, config
+from app.combine import combine
 from app.core import Core, CoreFault
-from app.extract import combine
 from app.rules import adjudicate
 from app.vocabulary import ACCIDENT, SPECIFIC_WAIT, treats_listed
-from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 from scripts.sample_policy import policy
+from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 
 def test_expiry_busy_lost_ack_and_replay(monkeypatch):

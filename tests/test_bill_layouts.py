@@ -4,8 +4,10 @@ import cv2
 import numpy as np
 import pytest
 
-from app import extract, pages, vision
-from app.extract import combine, parse, settled
+from app import extract, pages, readings, vision
+from app.combine import combine
+from app.extract import parse
+from app.readings import settled
 from app.vocabulary import expense, listed_treatments
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
@@ -187,14 +189,14 @@ def test_the_reading_that_adds_up_beats_the_one_with_more_rows(monkeypatch):
     good = "TAX INVOICE\nInvoice No: G1\nDescription Amount\nNursing 800.00\n"
     good += "Medicines 2,310.00\nBiometry 1,900.00\nInvoice total 5,010.00"
     bad = good.replace("2,310.00", "310.00").replace("Invoice total", "GST 110.00\nInvoice total")
-    readings = iter([bad, good] + [bad] * 6)
+    seen = iter([bad, good] + [bad] * 6)
 
     def page(image, erase=True):
-        lines = enumerate(next(readings).splitlines())
+        lines = enumerate(next(seen).splitlines())
         return [dict(text=t, y=i * 30, h=20, cells=[]) for i, t in lines], b""
 
     monkeypatch.setattr(pages, "read_page", page)
-    doc, _ = extract.read_document(np.full((40, 40), 255, np.uint8), 0)
+    doc, _ = readings.read_document(np.full((40, 40), 255, np.uint8), 0)
     assert [line["amount"] for line in doc["lines"]] == [800, 2310, 1900]
 
 
@@ -300,12 +302,12 @@ Platelet concentrate 1 7,925.00 - Nil - 1,925.00
 GST 205.00
 Invoice total 14,930.00"""
     doc = read(bill)
-    extract.repair_digit(doc)
+    readings.repair_digit(doc)
     assert [line["amount"] for line in doc["lines"]] == [2700, 4305, 7925]
     # No figure on any row explains 19,930. For 14,725 the medicines before tax would, but
     # 4,100 is not a misread 4,305. Both differences stay visible.
     for total in ("19,930", "14,725"):
         forged = read(bill.replace("1,925.00", "7,925.00").replace("14,930", total))
         before = [line["amount"] for line in forged["lines"]]
-        extract.repair_digit(forged)
+        readings.repair_digit(forged)
         assert [line["amount"] for line in forged["lines"]] == before and extract.mismatch(forged)

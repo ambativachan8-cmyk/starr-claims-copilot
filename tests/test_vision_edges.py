@@ -5,7 +5,8 @@ from copy import deepcopy
 import pytest
 
 from app import vision
-from app.extract import combine, mismatch
+from app.combine import combine
+from app.extract import mismatch
 from tests.test_reader_edges import FIRST, SECOND
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 from tests.test_vision import LINES, TRANSCRIPT

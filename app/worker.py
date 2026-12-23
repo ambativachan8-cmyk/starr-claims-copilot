@@ -7,13 +7,15 @@ import threading
 from decimal import Decimal
 from time import perf_counter, sleep
 from xml.etree.ElementTree import ParseError
+
 import httpx
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import aliased
+
 from app import config
+from app.combine import lookalike
 from app.core import Core, CoreFault
 from app.database import SessionFactory
-from app.extract import lookalike
 from app.files import download
 from app.jobs import log
 from app.models import EvalJob

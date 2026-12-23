@@ -1,5 +1,7 @@
 from copy import deepcopy
-from app.extract import parse, combine
+
+from app.combine import combine
+from app.extract import parse
 from app.policy import wording
 from app.rules import adjudicate
 from app.schemas import ClaimResult

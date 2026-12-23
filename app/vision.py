@@ -23,9 +23,7 @@ from app.extract import (
     MONEY_ROW,
     REPAIRED,
     UNREADABLE,
-    amounts,
     charged_rows,
-    confidence,
     mismatch,
     number,
     parse_date,
@@ -33,6 +31,7 @@ from app.extract import (
     recognised,
 )
 from app.pages import real_words
+from app.readings import amounts, confidence
 from app.vocabulary import ICU, SUBTOTAL, TOTAL, expense
 
 MOST_PAGES = 8

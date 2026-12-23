@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from app import config, desk
+from app.combine import combine
 from app.database import SessionFactory, create_tables
-from app.extract import combine
 from app.main import app
 from app.models import EvalJob, Event, new_job_id
 from app.rules import adjudicate

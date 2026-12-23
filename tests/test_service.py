@@ -1,19 +1,20 @@
 """Exercise the entire officer path with an invented two-page PDF plus one image."""
 
 import time
-import pytest
+
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
 
 from app import config, worker
+from app.combine import combine
 from app.database import SessionFactory, create_tables
-from app.extract import combine
 from app.files import target
 from app.main import app
 from app.models import EvalJob, new_job_id
 from app.rules import adjudicate
-from tests.test_rules import BILL, SUMMARY, MEMBER, documents
 from scripts.sample_policy import clause_texts
+from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 
 def make_pdf(texts):
@@ -162,8 +163,8 @@ def test_private_desk_and_public_hook(monkeypatch):
 
 
 def test_recover_and_bound_retries(monkeypatch):
-    from app.jobs import enqueue
     from app.database import create_tables
+    from app.jobs import enqueue
 
     create_tables()
     key = enqueue("TRAIN-RETRY", "P", True, ["https://example.org/a"])

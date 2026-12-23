@@ -3,7 +3,7 @@ the payment rules on purpose and seeing that no test noticed."""
 
 import pytest
 
-from app.extract import combine
+from app.combine import combine
 from app.policy import limits_in_use, terms, wording
 from app.rules import adjudicate, second_opinion, unchecked_wait
 from scripts.sample_policy import policy

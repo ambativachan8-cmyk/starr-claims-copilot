@@ -3,7 +3,9 @@ found each one by running the desk, and worked out the right answer from the pol
 
 import pytest
 
-from app.extract import REPAIRED, combine, repair_digit
+from app.combine import combine
+from app.extract import REPAIRED
+from app.readings import repair_digit
 from app.rules import adjudicate
 from scripts.sample_policy import policy
 from tests.test_rules import MEMBER, SUMMARY, documents

@@ -2,20 +2,9 @@
 
 import pytest
 
-from app.extract import (
-    CONTRADICTED,
-    amount_last,
-    balancing,
-    combine,
-    mismatch,
-    number,
-    parse,
-    parse_date,
-    repair_digit,
-    same_rows,
-    story,
-    vote,
-)
+from app.combine import combine, same_rows, story
+from app.extract import CONTRADICTED, amount_last, mismatch, number, parse, parse_date
+from app.readings import balancing, repair_digit, vote
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 UNREADABLE = "Unreadable bill row"

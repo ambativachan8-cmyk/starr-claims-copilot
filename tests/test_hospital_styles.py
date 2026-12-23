@@ -3,7 +3,8 @@ code, showed we had missed."""
 
 import pytest
 
-from app.extract import combine, mismatch, parse, same_person
+from app.combine import combine, same_person
+from app.extract import mismatch, parse
 from app.vocabulary import expense
 from tests.test_rules import BILL, MEMBER, SUMMARY, decide, documents
 

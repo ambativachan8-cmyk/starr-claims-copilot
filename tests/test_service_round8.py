@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, desk, worker
+from app.combine import combine
 from app.database import SessionFactory, engine
-from app.extract import combine
 from app.jobs import enqueue
 from app.main import app
 from app.models import EvalJob, Event, new_job_id
