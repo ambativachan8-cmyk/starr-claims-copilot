@@ -8,7 +8,7 @@ An officer can open a recommendation, select a bill line, see the highlighted sc
 
 The patient, hospital and policy in this picture are invented.
 
-**Status on 24 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). The client's [rules for 2027](#the-rules-for-2027) are built and tested.
+**Status on 24 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). The client's [rules for 2027](#the-rules-for-2027) are live since 24 Dec.
 
 [Architecture](ARCHITECTURE.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
 

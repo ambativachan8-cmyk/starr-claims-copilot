@@ -277,3 +277,7 @@ It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18
 - Send a lens operation to an officer when its papers never say cataract. "Senile lens opacity" with a new lens had been paid in full inside the 24-month wait, and above the cataract limit after it.
 - Accept `claim_type` in `scripts/probe.py`. It had called every correct result wrong.
 - Leave an ICD code after a slash, as in "Pneumonia / J18.9", out of the diagnosis.
+
+**Found on the live desk the same evening**
+
+- Send a claim to an officer when one bill equals a line of another. "Pharmacy 6,000" on the hospital bill and a pharmacy memo of 6,000 had both been paid. [The check](EVIDENCE.md#sixteen-claims-through-the-live-hook) that found it.
