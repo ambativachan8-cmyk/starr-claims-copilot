@@ -42,6 +42,13 @@ def test_the_bill_alone_can_show_the_lens():
     assert lens_claim(treatment, "2019-06-01")[0] == "approve"
 
 
+def test_a_lens_row_on_the_bill_of_a_knee_operation_means_nothing():
+    treatment = "Diagnosis: Medial meniscus tear, left knee\nProcedure: Arthroscopic repair"
+    lines = "Surgeon fees 1 40,000.00 40,000.00\nImplants and lenses 1 30,000.00 30,000.00\n"
+    assert lens_claim(treatment, "2019-06-01", lines) == ("approve", 70000, [])
+    assert lens_claim(treatment, "2026-06-01", lines) == ("approve", 70000, [])
+
+
 def test_a_named_cataract_is_still_settled():
     treatment = "Diagnosis: Cataract right eye\nProcedure: Phaco with IOL right eye"
     assert lens_claim(treatment, "2019-06-01", LENS) == ("partial", 35000, [])

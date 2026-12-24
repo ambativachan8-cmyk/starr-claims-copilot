@@ -149,6 +149,7 @@ LENS_SURGERY = (
     r"|lenticular opaci|\biol\b|intra-?\s?ocular lens|\b[ei]cce\b"
 )
 LENS_BILLED = rf"{LENS_SURGERY}|\blens\b|intra-?\s?ocular"
+ABOUT_EYES = r"\beyes?\b|ocular|vision|sight|ophthal|retina|cornea|glaucoma"
 # The client's change request for 2027. A form may also print "Day care: No".
 DAY_CARE = r"\bday\W{0,3}care\b(?!(?: procedure| case| patient)?\s*[:?]\s*no\b)"
 NOT_DAY_CARE = r"\b(?:(?:not|never)(?: [a-z]+){0,4}|no) day\W{0,3}care\b"

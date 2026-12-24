@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from dateutil.relativedelta import relativedelta
 
 from app.vocabulary import (
+    ABOUT_EYES,
     ACCIDENT,
     CATARACT,
     EXCLUDED_CARE,
@@ -130,8 +131,11 @@ def unnamed_cataract(bundle):
         return False
     told = [row for row in bundle.get("narrative", "").split("·") if not re.search(PAST, row, re.I)]
     story = without_denials(" · ".join([bundle["clinical"], *told]))
+    if re.search(LENS_SURGERY, story, re.I):
+        return True
+    # A knee bill may print a row "Implants and lenses".
     billed = " · ".join(line["label"] for line in bundle["lines"])
-    return bool(re.search(LENS_SURGERY, story, re.I) or re.search(LENS_BILLED, billed, re.I))
+    return bool(re.search(ABOUT_EYES, story, re.I) and re.search(LENS_BILLED, billed, re.I))
 
 
 def without_denials(text):
