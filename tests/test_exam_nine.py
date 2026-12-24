@@ -45,6 +45,19 @@ def test_a_pharmacy_cash_memo_is_paid_with_the_ward_bill():
     assert trace["issues"] == []
 
 
+@pytest.mark.parametrize("amounts", [[5000], [2000, 3000]])
+def test_a_memo_equal_to_a_line_of_the_ward_bill_may_be_the_same_money(amounts):
+    # The ward bill already says "Pharmacy 5,000". Both were paid, without a question.
+    memos = [
+        f"EXAMPLE MEDICAL STORE CASH MEMO\nMemo no. EMS-{amount}\n"
+        f"Patient: Example Person\nInj Ceftriaxone medicines {amount:,}.00\nTOTAL {amount:,}.00\n"
+        for amount in amounts
+    ]
+    decision, _, trace = settle(WARD, *memos)
+    assert decision == "query"
+    assert [i for i in trace["issues"] if "includes the other bill" in i]
+
+
 def test_the_last_column_is_the_bill_after_a_discount():
     from app.extract import parse
 

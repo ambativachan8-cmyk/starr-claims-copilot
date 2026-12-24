@@ -90,6 +90,17 @@ def drop_interim(bills, notes):
     return []
 
 
+def charged_twice(bills):
+    """"Pharmacy 6,000" on the hospital's bill and a pharmacy memo of 6,000 may be the same money,
+    and so may two memos that make 6,000 together. Paying both may pay twice, so an officer decides."""
+    whole = [bill for bill in bills.values() if bill["total"] and not bill.get("contained")]
+    for bill in whole:
+        rest = [other["total"]["amount"] for other in whole if other is not bill]
+        if len(bill["lines"]) > 1 and any(x["amount"] in [*rest, sum(rest)] for x in bill["lines"]):
+            return [f"Check whether the bill on page {bill['first'] + 1} includes the other bill"]
+    return []
+
+
 def by_expense(bill):
     money = Counter()
     for line in bill["lines"]:
@@ -384,6 +395,7 @@ def combine(docs, member, prior_bills):
     drop_summary(docs)
     bills, issues = join_bills(docs)
     issues += drop_interim(bills, notes)
+    issues += charged_twice(bills)
     claimed = {lookalike(key): key for key in prior_bills}
     for key, bill in bills.items():
         issues.extend(bill["issues"])
