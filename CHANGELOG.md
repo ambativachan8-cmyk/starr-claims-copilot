@@ -257,7 +257,7 @@ It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18
 - Let the officer say whether a hospital is in the network when nobody knows. The claim is then worked out again, and the desk remembers the answer for that hospital.
 - Read `05/01/27` as 2027. It had been read as 1927, so the new rules would never have started for such a bill.
 
-**Before and after.** 14 new claims worked out by hand, run through the test hook: 7 decisions and 5 amounts right before, 14 and 14 after. Repeat it with `python -m scripts.new_rules`. The 414 older practice claims gave the same answers.
+**Before and after.** 14 new claims worked out by hand, run through the test hook: 7 decisions and 5 amounts right before, 14 and 14 after. Repeat it with `python -m scripts.new_rules`. The 414 older practice claims gave the same answers. On 24 unseen claims, written by an agent that did not see this code, 23 decisions and all 24 amounts were right at the first attempt. [Results](EVIDENCE.md#the-rules-for-2027).
 
 **Claims already in the queue**
 
@@ -271,3 +271,9 @@ It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18
 - A same-date claim whose papers name no treatment on the list, such as dengue, goes to an officer. The request calls it day care, but lists what day care pays for.
 - A summary that says day care for a stay of more than one night goes to an officer when the room limit would have changed the amount.
 - The 30% ceiling is for the two co-pays added together. It would not lower a plan that asks more by itself. No plan does today.
+
+**Found while the blind exams ran**
+
+- Send a lens operation to an officer when its papers never say cataract. "Senile lens opacity" with a new lens had been paid in full inside the 24-month wait, and above the cataract limit after it.
+- Accept `claim_type` in `scripts/probe.py`. It had called every correct result wrong.
+- Leave an ICD code after a slash, as in "Pneumonia / J18.9", out of the diagnosis.

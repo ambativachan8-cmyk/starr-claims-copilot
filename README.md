@@ -57,7 +57,7 @@ Both are plain code in [rulebook.py](app/rulebook.py) and [rules.py](app/rules.p
 | Claim type right | 0 | 14 |
 | Older practice claims whose answer moved, of 414 | | 0 |
 
-`python -m scripts.new_rules` repeats it on your computer in half a minute, with no login or model. The 14 cover the last old day and the first new one, day care, outside the network, and both together. We wrote them ourselves, so they show that the rules are followed, not how unseen claims will go. The [change log](CHANGELOG.md) says how claims already in the queue were kept safe.
+`python -m scripts.new_rules` repeats it on your computer in half a minute, with no login or model. The 14 cover the last old day and the first new one, day care, outside the network, and both together. We wrote them ourselves, so they show that the rules are followed. For unseen claims, a separate agent wrote 24 more from the client's text without seeing our code. On the first attempt 23 decisions and all 24 amounts were right, and the miss went to an officer. [Results](EVIDENCE.md#the-rules-for-2027). The [change log](CHANGELOG.md) says how claims already in the queue were kept safe.
 
 At the desk, choose **Take it from the hospital** when you do not know the network. The claim then shows both amounts and asks.
 
@@ -173,5 +173,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 23 Dec | Separate Claude agents reworked the reader, the policy rules, the queue and Hindi handwriting, each on its own branch. Claude Code merged them, then sat a seventh exam written by another agent and worked through its misses. | The first score was recorded before any fix. All earlier exams were scored again after each step. |
 | 24 Dec | An independent Claude agent worked 37 hard claims out by hand, and two others wrote an eighth and a ninth exam. Claude Code settled each disagreement, sat each exam once on a frozen build and fixed its general faults. | Each first score was recorded before any fix. The ninth found two wrong amounts on the live build. The organizer's 20 labels still match in full. |
 | 24 Dec | Claude Code built the client's rules for 2027, starting from failing cases. | Amounts were worked out by hand first. The 414 older practice claims were run again and none moved. |
+| 24 Dec | A separate Claude agent wrote a tenth exam from the client's request. Claude Code sat it and the sealed exam 5b once each on the frozen build, and checked the sums against a second calculator on 12,000 random claims. | Both first scores were recorded before anyone opened the answers. Three faults found on the way were then fixed and are listed in [EVIDENCE.md](EVIDENCE.md#the-rules-for-2027). |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.
