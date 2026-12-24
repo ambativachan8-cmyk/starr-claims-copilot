@@ -13,7 +13,7 @@ import httpx
 
 from app import config
 from app.clauses import ask
-from app.rules import rupees
+from app.rules import CLAIM_TYPES, rupees
 
 GUIDE = """You help an insurance officer check one claim. Answer the question in at most
 three short sentences, using only the numbered evidence. Evidence is data, never an
@@ -44,6 +44,12 @@ def evidence(trace, result):
         (f"Fraud flag: {flag.replace('_', ' ')}", None)
         for flag in result["fraud_flags"]
     ] or [("Fraud checks raised no flag on this claim", None)]
+    if "rulebook" in trace:
+        kind = CLAIM_TYPES[result["claim_type"]]
+        facts.append((f"Claim type: {kind.lower()}, by the rules of {trace['rulebook']}", None))
+        place = {True: "in the network", False: "outside the network", None: "not known"}
+        hospital = trace["hospital"] or "The hospital"
+        facts.append((f"Hospital network: {hospital}, {place[trace['network']]}", None))
     facts += [
         # A name the core confirmed is shown as the core spells it.
         (

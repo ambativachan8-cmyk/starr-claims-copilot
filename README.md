@@ -8,7 +8,7 @@ An officer can open a recommendation, select a bill line, see the highlighted sc
 
 The patient, hospital and policy in this picture are invented.
 
-**Status on 24 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). M7 waits for the full change request. On 24 Dec the portal still showed only its one-line summary.
+**Status on 24 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). The client's [rules for 2027](#the-rules-for-2027) are built and tested.
 
 [Architecture](ARCHITECTURE.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
 
@@ -38,6 +38,28 @@ python -m venv .venv
 Set environment values from [.env.example](.env.example) before starting. Use private environment injection on synced machines. Use the organizer's SOAP_USER and SOAP_PASSWORD for sandbox lookups. Missing membership or policy wording sends the proposal to review. Put Tesseract on PATH, at the standard Windows installation path, or set TESSERACT to the executable.
 
 **Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. EVALUATOR_PASSWORD adds the login `evaluator`, which reaches only synthetic trial claims. Claims sent through the evaluation API stay with the officers, so upload a claim at the desk to follow it there. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
+
+## The rules for 2027
+
+The client's change request (M7) applies to claims admitted from 1 January 2027. Earlier claims keep today's rules, whenever they are read.
+
+| Change | Rule |
+|---|---|
+| Day-care claims | When the discharge summary says day care, or admission and discharge share a date. No room limit. Every other rule still applies |
+| Hospital outside the network | 15% co-pay after all other deductions, on top of the plan's own, never above 30% in all |
+
+Both are plain code in [rulebook.py](app/rulebook.py) and [rules.py](app/rules.py), never a prompt. The same 14 new claims, worked out by hand and sent through the test hook, before and after:
+
+| Result on 14 new claims | Before | After |
+|---|---:|---:|
+| Decision right | 7 | 14 |
+| Payable amount exact | 5 | 14 |
+| Claim type right | 0 | 14 |
+| Older practice claims whose answer moved, of 414 | | 0 |
+
+`python -m scripts.new_rules` repeats it on your computer in half a minute, with no login or model. The 14 cover the last old day and the first new one, day care, outside the network, and both together. We wrote them ourselves, so they show that the rules are followed, not how unseen claims will go. The [change log](CHANGELOG.md) says how claims already in the queue were kept safe.
+
+At the desk, choose **Take it from the hospital** when you do not know the network. The claim then shows both amounts and asks.
 
 ## Local policy reader
 
@@ -83,7 +105,7 @@ Set EVAL_HOOK_ENABLED=true. On a released host, set PUBLIC_BASE_URL to its exact
 {"claim_id":"DEMO-100","policy_number":"P-100","files":["https://example.org/invoice.pdf"],"network":true}
 ```
 
-The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields and fraud_flags. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job. A failed job runs again, and a new release analyses the claim afresh.
+The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields, fraud_flags and claim_type. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job. A failed job runs again, and a new release analyses the claim afresh.
 
 ```powershell
 # For an approved release, use a new private input JSON and the actual HTTPS base
@@ -130,7 +152,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
 | M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
 | M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
-| M7 | Expense and diagnosis words separated from the parser to ease the change | The full change request is not published yet |
+| M7 | Rules chosen by admission date, day-care claims, co-pay outside the network, claim type in the hook and the desk, network set by an officer | Client to confirm [three readings](CHANGELOG.md) of the request |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Actual hosting bill. The [cost](docs/HOSTING.md#1-the-server) is an estimate |
 | Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI, and the desk is live in Mumbai with no stored AWS key. With the hosted model, Hindi print is read and an officer confirms it | Real Hindi handwriting |
 
@@ -150,5 +172,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 23 Dec | Claude Code updated the live server, broke the code on purpose to find missing tests, and walked through the desk in a browser. One Claude agent hunted for wrong payments and reproduced ten. Another graded the entry against the scoring table. | All ten are fixed, with answers worked out by hand in [the tests](tests/test_bill_traps.py). The newest code ran on the server in a throwaway copy, not on the live desk. |
 | 23 Dec | Separate Claude agents reworked the reader, the policy rules, the queue and Hindi handwriting, each on its own branch. Claude Code merged them, then sat a seventh exam written by another agent and worked through its misses. | The first score was recorded before any fix. All earlier exams were scored again after each step. |
 | 24 Dec | An independent Claude agent worked 37 hard claims out by hand, and two others wrote an eighth and a ninth exam. Claude Code settled each disagreement, sat each exam once on a frozen build and fixed its general faults. | Each first score was recorded before any fix. The ninth found two wrong amounts on the live build. The organizer's 20 labels still match in full. |
+| 24 Dec | Claude Code built the client's rules for 2027, starting from failing cases. | Amounts were worked out by hand first. The 414 older practice claims were run again and none moved. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

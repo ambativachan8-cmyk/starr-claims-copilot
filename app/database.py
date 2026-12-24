@@ -1,6 +1,6 @@
 """Database connection. One engine for the whole app, one session per unit of work."""
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import DATABASE_URL
@@ -41,3 +41,10 @@ def create_tables() -> None:
     from app import models  # noqa: F401
 
     Base.metadata.create_all(engine)
+    # A database from before 2027 gets the one new column. Its claims all knew their network,
+    # and the older build can still use the table if we have to go back.
+    if "network_known" not in {c["name"] for c in inspect(engine).get_columns("eval_jobs")}:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE eval_jobs ADD COLUMN network_known BOOLEAN NOT NULL DEFAULT TRUE")
+            )

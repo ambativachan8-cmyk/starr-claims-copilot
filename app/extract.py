@@ -147,8 +147,8 @@ def parse_date(raw):
         return date(*map(int, parts)).isoformat()
     year = int(parts[2])
     if year < 100:
-        # "65" can only be a birth year, because no claim lies in the future.
-        year += 2000 if 2000 + year <= date.today().year else 1900
+        # "65" can only be a birth year. A claim may be dated a little ahead, but not decades.
+        year += 2000 if 2000 + year <= date.today().year + 1 else 1900
     if parts[1].isdigit():
         return date(year, int(parts[1]), int(parts[0])).isoformat()
     text = f"{parts[0]} {parts[1][:3]} {year}"
@@ -290,6 +290,8 @@ def read_value(field, raw):
     match = re.match(VALUES[field], raw, re.I)
     if not match:
         return None
+    if field == "dob" and (born := parse_date(match[1])) > date.today().isoformat():
+        return "19" + born[2:]  # nobody is born next year, so "27" means 1927
     if field.endswith("_date") or field == "dob":
         return parse_date(match[1])
     return match[1].strip(" .")

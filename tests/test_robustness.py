@@ -165,7 +165,7 @@ def test_first_claim_owns_an_invoice(monkeypatch):
     create_tables()
     seen = {}
 
-    def analyze_stub(blobs, lookup, prior, save_image, progress):
+    def analyze_stub(blobs, lookup, prior, save_image, progress, **_):
         seen.update({k: v for k, v in prior.items() if k == "k"})
         fields = dict(patient_name="Example", total_billed=0)
         result = dict(decision="query", payable_amount=0, fields=fields, fraud_flags=[])

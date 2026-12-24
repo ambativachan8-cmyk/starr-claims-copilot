@@ -19,7 +19,15 @@ from app.extract import (
     normalize,
 )
 from app.readings import amounts, confidence, name_confidence
-from app.vocabulary import INSTITUTION, expense
+from app.rulebook import rules_on
+from app.vocabulary import (
+    DAY_CARE,
+    HOSPITAL,
+    INSTITUTION,
+    NOT_DAY_CARE,
+    SUMMARY_TITLE,
+    expense,
+)
 
 NO_OPERATION = r"\W*(?:medical|conservative) (?:management|treatment|care)\W*"
 # The title of a running bill, not "Less: already paid against interim bill INT/2290".
@@ -326,6 +334,31 @@ def story(doc):
     return re.sub(INSTITUTION, "", text, flags=re.I)
 
 
+def says_day_care(doc):
+    """Whether this discharge summary calls the treatment day care. "Not a day care case" does
+    not count."""
+    if doc["kind"] != "discharge":
+        return False
+    read = [str(item["value"]) for item in doc["observations"].values()]
+    text = " · ".join([row["text"] for row in doc["rows"]] + read)
+    return bool(re.search(DAY_CARE, re.sub(NOT_DAY_CARE, " ", text, flags=re.I), re.I))
+
+
+def hospital_name(docs):
+    """The letterhead that most bills and discharge summaries share, or None."""
+    names = {}
+    for doc in docs:
+        if doc["kind"] not in ("bill", "discharge"):
+            continue
+        for row in doc["rows"][:6]:
+            words = " ".join(re.findall(r"[\w&.'-]+", row["text"])).strip(" .-")
+            title = re.search(rf"bill|invoice|{SUMMARY_TITLE}", words, re.I)
+            if re.search(HOSPITAL, words, re.I) and " " in words and ":" not in row["text"] and not title:
+                names.setdefault(normalize(words), []).append(words)
+                break
+    return max(names.values(), key=len)[0] if names else None
+
+
 def same_illness(first, second):
     """The bill often names the illness in fewer words than the doctor. "Fibroid uterus" is
     all in "Multiple fibroids of uterus". The other knee, or "no fibroid", is not the same,
@@ -434,7 +467,7 @@ def combine(docs, member, prior_bills):
             issues.append("Conflicting discharge_date")
     if not all(fields.values()):
         issues.append("Missing clinical or billing evidence")
-    if admission and fields["discharge_date"] == admission:
+    if admission and fields["discharge_date"] == admission and not rules_on(admission).day_care:
         issues.append("Verify day care eligibility under 1.1")
 
     if member:
@@ -468,6 +501,8 @@ def combine(docs, member, prior_bills):
             for item in observations.get(key, [])
         ),
         narrative=" · ".join(map(story, docs)),
+        says_day_care=any(map(says_day_care, docs)),
+        hospital=hospital_name(docs),
         bill_keys=list(bills),
         lines=lines,
         rooms=[bill["room"] for bill in bills.values() if bill["room"]],

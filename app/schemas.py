@@ -20,6 +20,7 @@ Identifier = Annotated[
     ),
 ]
 
+ClaimType = Literal["inpatient", "daycare"]
 JobStatus = Literal["queued", "processing", "ready", "failed"]
 Decision = Literal["approve", "partial", "reject", "query"]
 FraudFlag = Literal[
@@ -53,6 +54,8 @@ class ClaimResult(BaseModel):
     payable_amount: float
     fields: ExtractedFields
     fraud_flags: list[FraudFlag] = []
+    # Added for 2027. A result saved before that has none, and those were all inpatient.
+    claim_type: ClaimType = "inpatient"
 
 
 class EvalClaimStatus(BaseModel):

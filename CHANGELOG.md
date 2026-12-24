@@ -243,6 +243,31 @@ It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18
 - Accept two names for one illness, such as "Fibroid uterus" and "Multiple fibroids of uterus".
 - Open a claim on its bill, and show the first open question in the queue.
 
-## M7 · Pending
+## 24 December 2026 · M7, the client's rules for 2027
 
-The Scale portal announced a new claim type and a co-pay rule for 23 Dec 2026 at 10 AM IST. By 01:28 on 24 Dec it still showed only that one-line summary. No invented behavior has been shipped. Record the actual wording, access time, inputs, precedence, tests, before/after measures, release evidence and rollback here once available.
+**Why.** Starr Health approved two changes for its new policy year. The full request appeared on the portal on 24 December. It was not there at 01:28, and we copied it at 14:17. Finished on 24 December 2026. [Results](EVIDENCE.md#builds) names the build that is live.
+
+**What changed**
+
+- Pick the rules by admission date. Claims admitted from 1 January 2027 follow the new rules, and earlier ones keep today's. [rulebook.py](app/rulebook.py) holds one entry per version.
+- Add day-care claims. A claim is day care when the discharge summary says so, or when admission and discharge share a date. The room limit and its proportionate cut do not apply. Non-payable items, waiting periods, the cataract limit and co-pays still do.
+- Add a 15% co-pay at a hospital outside the network, after all other deductions and on top of the plan's own co-pay, held to 30% in all.
+- Add `claim_type` to the test hook result. Nothing else in it changed.
+- Show the claim type in the queue, on the claim and in the reason. Cite both new rules beside the policy clauses.
+- Let the officer say whether a hospital is in the network when nobody knows. The claim is then worked out again, and the desk remembers the answer for that hospital.
+- Read `05/01/27` as 2027. It had been read as 1927, so the new rules would never have started for such a bill.
+
+**Before and after.** 14 new claims worked out by hand, run through the test hook: 7 decisions and 5 amounts right before, 14 and 14 after. Repeat it with `python -m scripts.new_rules`. The 414 older practice claims gave the same answers.
+
+**Claims already in the queue**
+
+- The admission date decides, not the day we read the claim. A 2026 claim that waits until February keeps the rules of 2026.
+- Results saved earlier are never rewritten. They are served as `inpatient`, which is what they were.
+- The database gains one column and one table when the desk starts. The older build still works with both, so going back is safe.
+- An undecided proposal for a 2027 claim that an older build worked out carries a warning to upload it again.
+
+**Our reading, for the client to confirm**
+
+- A same-date claim whose papers name no treatment on the list, such as dengue, goes to an officer. The request calls it day care, but lists what day care pays for.
+- A summary that says day care for a stay of more than one night goes to an officer when the room limit would have changed the amount.
+- The 30% ceiling is for the two co-pays added together. It would not lower a plan that asks more by itself. No plan does today.

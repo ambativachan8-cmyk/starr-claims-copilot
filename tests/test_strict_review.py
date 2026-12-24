@@ -318,7 +318,7 @@ def test_password_guessing_stops_without_locking_out_the_real_officer(monkeypatc
 def finished(claim_id, invoice, monkeypatch, member=True, flags=(), job=None):
     """Run one claim through the worker with a ready-made reading of its papers."""
 
-    def analyze(blobs, lookup, prior, save_image, progress):
+    def analyze(blobs, lookup, prior, save_image, progress, **_):
         copied = ["duplicate_bill"] if invoice in prior else []
         result = dict(decision="approve", payable_amount=100, fraud_flags=[*flags, *copied])
         result["fields"] = dict(patient_name="Asha", diagnosis="Fever", total_billed=100)

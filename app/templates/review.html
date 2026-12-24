@@ -5,7 +5,7 @@
 {% macro activity() %}<h2>Activity</h2>{% for e in events %}<p><small>{{e.at|india}} · {{e.actor|title}}</small>{{e.message}}</p>{% endfor %}{% endmacro %}
 {% block content %}
 <a href="/">‹ Queue</a>
-<div class="top"><h1>{{job.claim_id}}</h1><small>{{job.policy_number}} · {{'Network' if job.network else 'Out of network'}} · {{channels[job.channel]}}</small></div>
+<div class="top"><h1>{{job.claim_id}}</h1><small>{% if r %}{{claim_types[r.claim_type|default('inpatient')]}} · {% endif %}{{job.policy_number}} · {% set network = t.network if t and t.network is defined else job.network if job.network_known else none %}{{'Network not known' if network is none else 'Network' if network else 'Outside the network'}} · {{channels[job.channel]}}</small></div>
 {% if not t %}<section><h2>{{job.status|title}}</h2><p>{{job.progress}} · Attempt {{job.attempts}}{% if job.status!='failed' %} {{job.error_message or ''}}{% endif %}</p>
 {% if job.status=='failed' %}<p class="alert"><b>Reason</b> · {{job.error_message or 'The analysis stopped before it finished'}}</p>
 <p><b>Next step</b> · <a href="/">Upload the claim again</a> with clearer or fewer files, or handle it by hand.</p>{% endif %}</section>
@@ -21,15 +21,17 @@
 {% for flag in r.fraud_flags %}<p class="alert"><b>{{flag.replace('_',' ')|capitalize}}</b> · {{next_steps[flag]}} <a href="#c7.4">§7.4</a></p>{% endfor %}
 {% if 'name_age_mismatch' in r.fraud_flags %}{% for d in t.docs %}<p>{{d.kind|title}} · {% for key in ['patient_name','age','dob'] if key in d.observations %}{{source(d.observations[key],d.observations[key].value)}} {% endfor %}</p>{% endfor %}{% endif %}
 {% if 'duplicate_bill' in r.fraud_flags %}<p>Invoice number {% for d in t.docs if d.observations.bill_number %}{{source(d.observations.bill_number,d.observations.bill_number.value)}} {% endfor %}{% if earlier %}· <a href="/review/{{earlier.id}}">Open {{earlier.claim_id}} ↗</a>{% endif %}</p>{% endif %}
+{% if outdated %}<p class="alert"><b>Older rules</b> · This proposal was worked out before the rules for its admission date were in use. Upload the claim again before deciding.</p>{% endif %}
 {% for issue in t.issues %}<p class="alert">{{issue}}</p>{% endfor %}
 {% for note in t.notes %}<p>{{note}}</p>{% endfor %}
 {% for d in t.docs if d.total and d.copy_of is not defined %}<p>{{source(d.total,'Printed total ' ~ (d.total.amount|money))}} · Lines {{d.lines|sum(attribute='amount')|money}}</p>{% endfor %}
 <div class="facts">{% for name,value in r.fields.items() if name!='total_billed' %}<div><small>{{name.replace('_',' ')|capitalize}}</small>{{source(t.sources[name],value or 'Check documents')}}</div>{% endfor %}</div>
+{% if set_network %}<form method="post" action="/review/{{job.id}}/network"><label>Is {{t.hospital or 'this hospital'}} in Starr’s network?<select name="in_network" required>{% if t.network is none %}<option value="" selected disabled>Choose</option>{% endif %}<option value="true" {% if t.network %}selected{% endif %}>In the network</option><option value="false" {% if t.network is false %}selected{% endif %}>Outside the network, {{outside}}% co-pay</option></select></label><button>Save and work out again</button></form>{% endif %}
 {% if t.member %}<details><summary>{{t.member.Plan}} · {{t.member.SumInsured|int|money}} insured · Age at admission {{t.age if t.age is not none else 'unknown'}}</summary>
 <p>GetPolicy · Started {{t.member.FirstPolicyStartDate}} · Born {{t.member.DateOfBirth}} · {{t.member.MemberName}}</p></details>{% endif %}
 </section>
 <section id="lines"><h2>Payment ledger</h2>
-{% for room in t.rooms %}<p>{{source(room,('ICU' if room.icu else 'Room') ~ ' ' ~ (room.rate|money) ~ ' a day × ' ~ room.days)}} · {% if t.room_limit %}Plan limit {{t.room_limit}} a day{% else %}Plan limit not read{% endif %}</p>{% endfor %}
+{% for room in t.rooms %}<p>{{source(room,('ICU' if room.icu else 'Room') ~ ' ' ~ (room.rate|money) ~ ' a day × ' ~ room.days)}} · {% if t.room_limit %}Plan limit {{t.room_limit}} a day{% elif r.claim_type=='daycare' %}No room limit for day care{% else %}Plan limit not read{% endif %}</p>{% endfor %}
 <div class="scroll"><table><thead><tr><th>Expense & rule</th><th class="num">Billed</th><th class="num">Payable</th></tr></thead>
 <tbody>{% for l in t.lines %}<tr><td>{{source(l,l.label)}}<small>{{l.reason}}</small>{% for code in l.codes %}<a class="code" href="#c{{code}}">§{{code}}</a> {% endfor %}</td><td class="num">{{l.amount|money}}</td><td class="num"><b>{{l.payable|money}}</b></td></tr>{% endfor %}</tbody>
 <tfoot><tr><th>Total</th><th class="num">{{r.fields.total_billed|money}}</th><th class="num">{{r.payable_amount|money}}</th></tr></tfoot></table></div>
@@ -46,7 +48,7 @@
 {% for l in t.interpretation.limits %}<tr><td>{{l.subject}} · §{{l.code}} p{{l.page}}<small>{% if l.found %}“{{l.found.quote}}”{% else %}No exact quote found, so the reading was dropped{% endif %}</small></td><td class="num">{{l.rule}}<small>{% if not l.found %}Not confirmed{% elif l.found.value==l.held %}Model agrees{% else %}Model reads {{l.model}}{% endif %}</small></td></tr>{% endfor %}
 </tbody></table></div><small>The rules decide the amount. A difference here is for an officer to raise, and a limit or wording the rules do not recognise always stops the claim.</small></details>{% endif %}</div>
 {% if t.policy %}<small>{{t.policy.file}}</small>
-{% for code,citation in t.policy.clauses.items() if code in t.needed or code in care or code in t.interpretation.readings|map(attribute='code') %}<article id="c{{code}}"><b>§{{code}} · p{{citation.page}}</b> {{citation.text}}</article>{% endfor %}
+{% for code,citation in t.policy.clauses.items() if code in t.needed or code in care or code in t.interpretation.readings|map(attribute='code') %}<article id="c{{code}}"><b>§{{code}} · {% if citation.source %}{{citation.source}}{% else %}p{{citation.page}}{% endif %}</b> {{citation.text}}</article>{% endfor %}
 <details><summary>Wording fingerprint</summary><small>{{t.policy.sha256}}</small></details>{% endif %}</section>
 <section id="action"><h2>Officer decision</h2>
 {% if job.action %}<b>{{job.action.mode}} · {{job.action.decision|title}} · {{job.action.amount|money}}</b><p>{{job.action.officer|default('Officer')|title}} · {{job.action.reason}}</p>{% if job.action.adjustment %}<p>Officer adjustment · {{r.payable_amount|money}} {{ "−" if job.action.adjustment<0 else "+" }} {{job.action.adjustment|abs|money}} = {{job.action.amount|money}}</p>{% endif %}

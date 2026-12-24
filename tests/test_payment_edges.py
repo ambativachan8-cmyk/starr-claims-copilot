@@ -97,7 +97,7 @@ def test_every_line_names_its_own_clause_and_reason():
     )
     assert gloves["codes"] == ["5.1"] and gloves["reason"] == "Excluded item"
     assert trace["why"] == (
-        "Reduced for: room above the plan limit, co-pay 10% at age 61, items not covered"
+        "Inpatient claim. Reduced for: room above the plan limit, co-pay 10% at age 61, items not covered"
     )
     # Within every limit nothing is said about a cut that did not happen.
     trace = trace_of(BILL.replace("Single", "ICU"), Plan="FAMILY")

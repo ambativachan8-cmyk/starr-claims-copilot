@@ -42,7 +42,7 @@ def core(monkeypatch):
             raise state["error"]
         return dict(PolicyNumber=number)
 
-    def analyze(blobs, lookup, prior, save_image, progress):
+    def analyze(blobs, lookup, prior, save_image, progress, **_):
         assert all(blobs)
         state["prior"] = prior
         member = lookup()
@@ -192,7 +192,7 @@ def test_one_malformed_link_does_not_lose_the_other_files(core, monkeypatch):
             raise httpx.InvalidURL("Invalid port")
         return b"page"
 
-    def analyze(blobs, *_):
+    def analyze(blobs, *_, **__):
         seen.extend(blobs)
         raise ValueError("No readable page")
 
@@ -246,7 +246,7 @@ def read_links(monkeypatch, links):
     """Run one claim to its end and return the job and the files its last try received."""
     received = []
 
-    def analyze(blobs, lookup, prior, save_image, progress):
+    def analyze(blobs, lookup, prior, save_image, progress, **_):
         received[:] = []
         received.extend(blobs)
         result = dict(decision="query", payable_amount=0, fields={}, fraud_flags=[])

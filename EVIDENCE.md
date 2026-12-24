@@ -134,6 +134,19 @@ Only the first row is unseen performance. The later rows reuse the model's saved
 
 Only the first row is unseen performance.
 
+### The rules for 2027
+
+The client's change request, on 14 claims we wrote and worked out by hand. `python -m scripts.new_rules` sends them through the test hook of a real service, with a stand-in core and no model.
+
+| Build | Decisions | Payable exact | Claim type |
+|---|---:|---:|---:|
+| `19fefa8`, before | 7/14 | 5/14 | 0/14 |
+| After | 14/14 | 14/14 | 14/14 |
+
+The 414 older practice claims, all admitted in 2026, gave the same decision, amount, flags, fields and open points as before.
+
+We wrote these 14 ourselves. An exam on the same rules by an agent that saw only the client's text is still to be sat.
+
 ### Expenses no rule knows
 
 Labels were set by hand from clauses 4.2 and 5.1 before each run. The second list was written after the wording of the questions was final.
@@ -390,8 +403,8 @@ Seven cases still differ from the reviewer's words. In three the policy is uncle
 | M4 · 10 | The organizer's labels hold no flags, so we count them on [the practice claims](#fraud-flags). A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
 | M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. The evaluator login passed 12 steps on the server on 23 Dec: upload, ledger, decision, sending, and a refusal at each door to the officers' claims. | The evaluator login is not switched on at the public desk yet. |
 | M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. On 23 Dec a throwaway copy of the desk on the server sent two invented decisions to the real sandbox. Five clicks at once sent one decision. In the second run we also deleted our receipt, and sending again returned the same reference number. | Faults of the real sandbox cannot be ordered, so expiry, busy and crash cases are proven against a stand-in. |
-| M7 · 12 | Waiting for the change. | The full request was not on the portal on 24 Dec at 01:28. |
-| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 718 tests. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
+| M7 · 12 | [The rules for 2027](#the-rules-for-2027): 14 of 14 hand-worked claims through the test hook, 7 before the change. [Unit tests](tests/test_new_rules.py) cover both sides of the cut-off, the client's own example, each day-care treatment, the 30% ceiling, an older database and claims already in the queue. Browser check on 24 Dec on the laptop: an officer set the network, and the claim went from ₹18,000 to ₹15,000. | We have no list of network hospitals. Three readings of the request are for the client to confirm. |
+| G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 768 tests. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
 | Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, a rerun on the server gave 3/4 amounts and 18/20 fields, with all four sent to an officer to confirm. The fourth, in Devanagari digits, is misread and stops. It took a median of 17.9 s and at most ₹0.86 a claim. On 18 fresh simulated pages (23 Dec, one bill each, amounts drawn at random) the current reader got 56 of 67 Hindi amounts, 5 of 12 whole Hindi bills, all 24 Hindi dates and 34 of 36 English amounts. On another 18 fresh pages (24 Dec), reading a bill that does not add up a second time in larger parts raised Hindi amounts from 62 to 65 of 74 and whole Hindi bills from 5 to 6 of 12. English stayed at 33 of 36 amounts and 4 of 6 bills. In both runs every bill it got wrong was held for an officer, and none raised a fraud flag. Real handwriting is not measured. |
 
 ## How to repeat this
@@ -403,5 +416,5 @@ The README has the commands. The scorer runs the production analysis in pack ord
 1. Done: public repository, Mumbai server, HTTPS, private credentials and earlier claims.
 2. Publish a reviewer login that can reach only synthetic claims.
 3. From another network, send a fresh claim to the public address. Check the poll URL, the evidence, an override and a restart.
-4. Ship M7 with before and after tests, then refresh this page.
+4. Done: M7 with before and after tests.
 5. The entrant explains the code unaided and approves the submission. Both links lock.

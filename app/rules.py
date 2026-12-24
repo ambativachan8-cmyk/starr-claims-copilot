@@ -1,4 +1,4 @@
-"""What a covered inpatient claim is worth. Room cuts are rounded line by line, then the net
+"""What a covered claim is worth. Room cuts are rounded line by line, then the net
 amount is shared out in whole rupees."""
 
 import re
@@ -7,10 +7,12 @@ from fractions import Fraction as F
 
 from app.cover import DENIALS, check_cover
 from app.policy import allowance, copay_at
+from app.rulebook import copays, is_day_care, long_stay, names_day_care, rules_on
 from app.schemas import ClaimResult
 from app.vocabulary import (
     BOTH_EYES,
     CATARACT,
+    DAY_CARE_CHARGE,
     HEDGED,
     ICU,
     STAY_DAYS,
@@ -22,7 +24,8 @@ from app.vocabulary import (
 # lose up to 1.5% to 5.1 incidentals and mark a 9% loss partial. Between those is a
 # business choice. Confirm it with the client, then change this one number.
 MINOR_EXCLUSIONS = F(5, 100)
-LIMITS = {"4.3": "cataract cap", "1.3": "sum insured", "6.1": "co-pay"}
+LIMITS = {"4.3": "cataract cap", "1.3": "sum insured", "6.1": "co-pay", "2027.2": "co-pay"}
+CLAIM_TYPES = dict(inpatient="Inpatient claim", daycare="Day-care claim")
 # A hernia repair in a patient who also has a cataract is not a cataract claim.
 EYE_SURGERY = rf"{CATARACT}|\biol\b|\blens\b|\beyes?\b|ocular"
 
@@ -154,6 +157,10 @@ def price_line(line, kind, advice, denied, member, terms, cut):
         start = member["FirstPolicyStartDate"]
         return DENIALS[denied].format(start=start, **terms), [denied], F(0)
     amount, codes, reason = F(str(line["amount"])), ["2.1"], "Covered inpatient expense"
+    if cut["day_care"]:
+        codes, reason = ["2.1", "2027.1"], "Covered day-care expense"
+        if kind == "room":
+            reason += ", without a room limit"
     if kind == "excluded":
         reason, amount, codes = "Excluded item", F(0), ["5.1"]
     elif kind == "unknown":
@@ -248,9 +255,10 @@ def decide(amount, lines, steps, billed, doubtful, denied, room_cut):
     return "partial", "Reduced for: " + ", ".join(causes).lower()
 
 
-def adjudicate(bundle, member, policy, reading=None):
+def adjudicate(bundle, member, policy, reading=None, in_network=True):
     """The whole calculation, in the order of the policy: is the stay covered, what is each
-    line worth, then the caps, then the co-pay. Any open point makes it a query."""
+    line worth, then the caps, then the co-pay. Any open point makes it a query. The network
+    is True, False or None when nobody knows yet."""
     issues = list(bundle["issues"])
     reading = reading or dict(state="Clause reader not used", readings=[])
     suggested = {item["subject"]: item for item in reading["readings"]}
@@ -259,6 +267,10 @@ def adjudicate(bundle, member, policy, reading=None):
     if not policy or policy["plan"] != (member["Plan"] if member else None):
         issues.append("Verify policy wording and plan")
         policy = None
+    book = rules_on(fields["admission_date"])
+    day_care = book.day_care and is_day_care(bundle)
+    if policy:
+        policy = policy | dict(clauses=policy["clauses"] | book.clauses)
     terms = policy["terms"] if policy else {}
     denied, age, doubts = check_cover(bundle, member, terms, reading)
     issues += doubts
@@ -271,9 +283,19 @@ def adjudicate(bundle, member, policy, reading=None):
     )
     limits = (daily, icu_daily)
     daily, ratio, warning = room_ratio(bundle, daily, icu_daily)
+    if day_care:
+        if (warning or ratio < 1) and long_stay(bundle):
+            issues.append(
+                "Check the claim type: these papers say day care, yet show more than one day. "
+                "The room limit would apply to an inpatient claim"
+            )
+        if not denied and not names_day_care(bundle):
+            issues.append("Check clause 2027.1: no treatment on the day-care list is named")
+        daily, ratio, warning = UNKNOWN_LIMIT, F(1), None
     if warning:
         issues.append(warning)
     cut = dict(
+        day_care=day_care,
         daily=daily,
         ratio=ratio,
         rate=F(str(rooms[0]["rate"])) if ratio < 1 else None,
@@ -284,6 +306,8 @@ def adjudicate(bundle, member, policy, reading=None):
     lines = []
     for line in bundle["lines"]:
         kind = payable_kind(line["label"], terms.get("items"))
+        if day_care and kind == "unknown" and re.search(DAY_CARE_CHARGE, line["label"], re.I):
+            kind = "covered"
         advice = suggested.get(line["label"]) if kind == "unknown" else None
         if advice:
             kind = advice["choice"]
@@ -301,32 +325,43 @@ def adjudicate(bundle, member, policy, reading=None):
     subtotal = remaining = sum((line["basis"] for line in lines), F(0))
     steps = []
 
-    def apply(code, label, after):
+    def apply(codes, label, after):
         nonlocal remaining
-        steps.append(dict(code=code, label=label, before=rupees(remaining), after=rupees(after)))
+        step = dict(code=codes[-1], label=label, before=rupees(remaining), after=rupees(after))
+        steps.append(step)
         remaining = after
         for line in lines:
             if line["basis"]:
-                line["codes"].append(code)
+                line["codes"] += codes
 
     if policy:
         operated = bool(re.search(CATARACT, bundle["clinical"], re.I))
-        issues += unfamiliar_clauses(policy, denied, bool(rooms), ratio < 1, operated)
+        issues += unfamiliar_clauses(policy, denied, bool(rooms) and not day_care, ratio < 1, operated)
     limit, eyes, doubt = cataract_limit(bundle, terms, insured, reading.get("care"), remaining)
     if doubt:
         issues.append(doubt)
     if limit is not None and remaining > limit:
-        apply("4.3", f"Cataract cap × {eyes} eye(s)", limit)
+        apply(["4.3"], f"Cataract cap × {eyes} eye(s)", limit)
     uncapped = remaining
     if remaining > insured:
-        apply("1.3", "Sum insured, before prior utilisation", F(insured))
-    percent = copay_at(age, terms)
+        apply(["1.3"], "Sum insured, before prior utilisation", F(insured))
+    by_plan = copay_at(age, terms)
+    if remaining and in_network is None and book.outside:
+        inside, outside = (
+            rupees(remaining * (100 - F(str(copays(book, by_plan, known)[0]))) / 100)
+            for known in (True, False)
+        )
+        issues.append(
+            f"Set whether {bundle.get('hospital') or 'this hospital'} is in the network. "
+            f"In the network pays {inside}, the amount shown. Outside pays {outside}"
+        )
+    percent, label, codes = copays(book, by_plan, in_network)
     if remaining and percent:
-        if steps and not terms["copay_last"]:
+        if steps and by_plan and not terms["copay_last"]:
             issues.append("Check clause 6.1: is the co-pay taken before or after the cap?")
-        label = f"Co-pay {percent}% at age {'unknown' if age is None else age}"
+        label = label or f"Co-pay {percent}% at age {'unknown' if age is None else age}"
         share = (100 - F(str(percent))) / 100
-        apply("6.1", label, remaining * share)
+        apply(codes, label, remaining * share)
         if uncapped > insured:
             other = min(F(insured), uncapped * share)
             issues.append(
@@ -346,7 +381,9 @@ def adjudicate(bundle, member, policy, reading=None):
     billed = F(str(fields["total_billed"] or 0))
     doubtful = bool(issues or bundle["flags"])
     decision, why = decide(amount, lines, steps, billed, doubtful, denied, ratio < 1)
+    claim_type = "daycare" if day_care else "inpatient"
     result = ClaimResult(
+        claim_type=claim_type,
         decision=decision,
         payable_amount=amount,
         fields=fields,
@@ -357,7 +394,10 @@ def adjudicate(bundle, member, policy, reading=None):
         steps=steps,
         issues=issues,
         notes=bundle["notes"],
-        why=why,
+        why=f"{CLAIM_TYPES[claim_type]}. {why}",
+        rulebook=book.name,
+        network=in_network,
+        hospital=bundle.get("hospital"),
         interpretation=reading,
         age=age,
         room_limit=rupees(daily) if daily < UNKNOWN_LIMIT else None,

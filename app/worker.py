@@ -16,11 +16,12 @@ from app import config
 from app.combine import lookalike
 from app.core import Core, CoreFault
 from app.database import SessionFactory
+from app.extract import normalize
 from app.files import download
 from app.jobs import log
-from app.models import EvalJob
+from app.models import EvalJob, Hospital
 from app.pipeline import analyze
-from app.rules import rupees
+from app.rules import CLAIM_TYPES, rupees
 
 core = Core()
 logger = logging.getLogger("worker")
@@ -166,10 +167,11 @@ def mark_copy(session, copy, owner, reason):
     flags = sorted([*flags, "duplicate_bill"])
     copy.result = copy.result | dict(decision="query", fraud_flags=flags)
     note = f"Invoice already claimed under {owner}"
+    kind = CLAIM_TYPES[copy.result.get("claim_type", "inpatient")]
     copy.trace = copy.trace | dict(
         notes=[*copy.trace["notes"], note],
         needed=sorted({*copy.trace["needed"], "7.4"}),
-        why="Resolve the points below before paying",
+        why=f"{kind}. Resolve the points below before paying",
     )
     log(session, copy, f"{note}, which {reason}")
 
@@ -220,6 +222,23 @@ def find_policy(job, notes):
         return None
 
 
+def side(channel):
+    return "trial" if channel == "trial" else "desk"
+
+
+def hospital_key(name):
+    return normalize(name)[:128]
+
+
+def network_of(job, hospital):
+    """True, False, or None when neither the claim nor an earlier officer's answer says."""
+    if job.network_known:
+        return job.network
+    with SessionFactory() as session:
+        known = hospital and session.get(Hospital, (side(job.channel), hospital_key(hospital)))
+        return known.in_network if known else None
+
+
 def process_job(job):
     folder = config.STATE / job.id
     folder.mkdir(exist_ok=True)
@@ -241,7 +260,12 @@ def process_job(job):
     with SessionFactory() as session:
         prior = earlier_invoices(session, job)
     result, trace, bills = analyze(
-        files, lambda: find_policy(job, notes), prior, save_image, progress
+        files,
+        lambda: find_policy(job, notes),
+        prior,
+        save_image,
+        progress,
+        in_network=lambda hospital: network_of(job, hospital),
     )
     trace["times"]["download"] = notes["download"]
     trace["times"]["ingest"] -= notes["download"]

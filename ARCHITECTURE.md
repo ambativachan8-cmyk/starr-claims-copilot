@@ -38,12 +38,13 @@ The deployed process needs policy text, a hosted model or local model files, tra
 
 | Record | Identity and evidence |
 |---|---|
-| eval_jobs | Random ID and unique request fingerprint. Channel, claim and policy IDs, network flag, pending URL list, progress, attempts, timestamps and status. |
+| eval_jobs | Random ID and unique request fingerprint. Channel, claim and policy IDs, network flag and whether it is known, pending URL list, progress, attempts, timestamps and status. |
 | result | Graded proposal. The desk never rewrites it. One case changes it after it was ready: a claim received earlier but read later turns out to hold the same invoice. The later claim then becomes a query with `duplicate_bill`, and the event is logged. |
 | trace | Ordered files and pages, normalized image digests, OCR rows with vertical boxes and mean confidence, chosen observations, alternative bill reads, registry facts, exact factors and line allocation, policy snapshot with file hash and clause pages, reader state and timings. |
 | bills | Normalized invoice identifiers for cross-claim matching in the same channel. Missing numbers use image digest and force review. |
 | action | Single conditional write with decision, amount, adjustment, reason, time and unique request ID. The adjustment is a separate officer entry, not a rewrite of line evidence. |
 | sync and receipt | Pending, Check status or Reconciled. Store both the submit acknowledgement and the status response. |
+| hospitals | What an officer answered about a hospital's network, by normalized letterhead name. The evaluator's answers are kept apart. |
 | events | Ordered per-job receipt, attempts, proposal, review and synchronization history. Application appends only. No tamper-proof guarantee. |
 | State volume | Random job folder, numbered source JPEGs and local upload bytes. Signed URLs cleared after terminal processing. |
 
@@ -94,7 +95,7 @@ A wrong model answer therefore costs an officer a look. It cannot cost the insur
 ## Explain the money
 
 1. Reconcile names, dates and bill numbers. When discharge precedes admission, keep the flag, report the date that another page or the billed room days support, and show the officer what was printed. Use the sum of individual lines as total_billed. Compare separately with the printed total. Same-claim copies count once. Suspect evidence goes to query under §7.4 and never triggers automatic denial.
-2. Get plan, DOB, first start and sum insured from GetPolicy. Compute completed age at admission. Cosmetic or self-inflicted care in the diagnosis or procedure is denied under §5.2, and named only in the history it goes to an officer. Check 30 days for illness and 24 calendar months for specified treatments. Exact boundaries qualify. Same-day admissions go to review. Review missing or unfamiliar evidence.
+2. Get plan, DOB, first start and sum insured from GetPolicy. Compute completed age at admission. Cosmetic or self-inflicted care in the diagnosis or procedure is denied under §5.2, and named only in the history it goes to an officer. Check 30 days for illness and 24 calendar months for specified treatments. Exact boundaries qualify. Before 2027, same-day admissions go to review. Review missing or unfamiliar evidence.
 3. Remove §5.1 items. Under §§4.1–4.2 apply min(1, daily limit / charged rate) only to room and linked services. Keep pharmacy, implants, diagnostics and consumables outside the cut. Round proportional lines half up to rupees. Labels CLM010 and CLM015 fit this order and rule out rounding only at the end.
 4. Apply cataract cap under §4.3, then the sum-insured ceiling and §6.1 co-pay. For an adjusted subtotal S and final amount F, each running share is round(cumulative eligible × F / S). A line receives the difference from the preceding share. The differences telescope exactly to the final rupee total. Zero subtotal has zero allocation. The co-pay is a list of `percent, from_age, below_age`, so a policy may charge different ages differently. When a policy does not say whether the co-pay comes before or after a cap that applies, an officer decides. The same holds whenever both the sum insured and a co-pay change the payment. The desk then shows both amounts and proposes a query, and nothing reaches the core until an officer has chosen a decision, given a reason and pressed send.
 5. Approve when only §5.1 items were removed and they are at most 5% of the bill. Any other positive proposal is partial. A supported zero is reject. An open check or fraud flag makes it a query. A query preserves a provisional estimate. Only a human can record an action.
@@ -104,6 +105,21 @@ A wrong model answer therefore costs an officer a look. It cannot cost the insur
 | SMART | 1% / 2% of sum insured | ₹40,000 | 10% starting at age 61 |
 | FAMILY | ₹6,000 / ₹12,000 | ₹35,000 | None |
 | SENIOR | ₹5,000 / ₹10,000 | ₹30,000 | 20% |
+
+## Which rules apply
+
+The client changes its rules from 1 January 2027. [rulebook.py](app/rulebook.py) lists each version with the date it starts, and the admission date picks one. The day we read a claim does not matter, so a claim that waits in the queue across New Year keeps its own rules, and nobody has to deploy at midnight.
+
+| From | Day-care claims | Outside the network | Both co-pays together |
+|---|---|---|---|
+| The start | An officer checks same-date claims | No extra co-pay | |
+| 1 Jan 2027 | Their own type, without a room limit | 15% | At most 30% |
+
+The step order stays as above. For day care, step 3 leaves out the room limit. In step 4 the two co-pays are added and taken once, last. The next change of rules is one more entry in that list, or a new field when it is of a new kind.
+
+The desk takes the network from the officer's upload, then from what an officer answered about the same hospital before. We were given no list of network hospitals. If neither is known, the claim shows both amounts and asks. The test hook always sends the network itself, and its senders cannot teach the desk anything about a hospital.
+
+An admission date that cannot be read, or that differs between pages, always goes to an officer, so a doubtful date never picks the rules alone.
 
 ## The approval line
 

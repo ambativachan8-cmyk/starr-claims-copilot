@@ -49,7 +49,14 @@ def usable(member):
     return member if complete else None
 
 
-def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
+def analyze(
+    blobs,
+    lookup,
+    prior,
+    save_image,
+    progress=lambda label: None,
+    in_network=lambda hospital: True,
+):
     SPENT.clear()
     times = {}
     start = perf_counter()
@@ -120,7 +127,8 @@ def analyze(blobs, lookup, prior, save_image, progress=lambda label: None):
         policy = None
     progress("Reading policy clauses")
     reading, times["llm"] = timed(lambda: interpret(bundle, policy))
-    result, trace = adjudicate(bundle, member, policy, reading)
+    known = in_network(bundle["hospital"])
+    result, trace = adjudicate(bundle, member, policy, reading, known)
     times["rules"] = perf_counter() - start - times["llm"] - times["vision"]
     for doc in docs:
         doc.pop("elsewhere", None)  # Only the second reading needs it.

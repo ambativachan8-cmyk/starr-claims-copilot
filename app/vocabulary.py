@@ -142,6 +142,22 @@ SUGGESTS_EXCLUDED = "|".join(
 )
 BOTH_EYES = r"\bbilateral\b|\bb/l\b|\bboth eyes?\b|\bou\b|(?=.*\b(?:right|re|rt)\b)(?=.*\b(?:left|le|lt)\b)"
 CATARACT = r"cataract|\bmotiy?a ?bind|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
+# The client's change request for 2027. A form may also print "Day care: No".
+DAY_CARE = r"\bday\W{0,3}care\b(?!(?: procedure| case| patient)?\s*[:?]\s*no\b)"
+NOT_DAY_CARE = r"\b(?:(?:not|never)(?: [a-z]+){0,4}|no) day\W{0,3}care\b"
+DAY_CARE_TREATMENT = (
+    rf"{CATARACT}|dialysis|\bchemo(?:\b|[- ]?therap)|lithotrip|\beswl\b|tonsil+ectom"
+    r"|(?:endo|gastro|colono|broncho|cysto|hystero|arthro|uretero|sigmoido|duodeno)scop|\bercp\b"
+)
+DAY_CARE_ILLNESS = (
+    r"(?:kidney|renal|ureter\w*) (?:stone|calcul)|tonsil|(?:renal|kidney) (?:failure|disease)"
+    r"|\b(?:ckd|esrd)\b|cancer|carcinoma|malignan|lymphoma|leuka?emia"
+)
+SURGERY = r"surgeon|surgery|operat|\bo\.?t\b|theatre|procedure"
+# Bill lines that only a day-care claim explains, beside the treatments above.
+DAY_CARE_CHARGE = rf"{DAY_CARE}|{DAY_CARE_TREATMENT}|\bprocedure (?:charge|fee)"
+# How a letterhead ends or begins.
+HOSPITAL = r"\bhospitals?\b(?! road)|\bclinic\b|nursing home|\bcent(?:re|er)\b|\binstitute\b|medical college"
 # Words that may stand between an organ and a stone, as in "renal lower calyceal calculus".
 SIDE = r"(?:(?:left|right|lt|rt|both|bilateral|upper|lower|mid|distal|proximal|pelvic|calyceal|staghorn|junction|pole|the) ){0,3}"
 # The treatments of clause 3.2, with the names and short forms hospitals use for them.

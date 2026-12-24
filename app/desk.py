@@ -30,10 +30,11 @@ from app import chat, config
 from app.database import SessionFactory
 from app.files import MAX_BATCH, MAX_FILE
 from app.jobs import enqueue, log
-from app.models import EvalJob, Event, new_job_id
-from app.rules import indian, rupees
+from app.models import EvalJob, Event, Hospital, new_job_id
+from app.rulebook import RULEBOOKS, rules_on
+from app.rules import CLAIM_TYPES, indian, rupees
 from app.schemas import Decision, Identifier
-from app.worker import flag_copies
+from app.worker import flag_copies, hospital_key, side
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["money"] = lambda n: "—" if n is None else "₹" + indian(n)
@@ -44,6 +45,7 @@ templates.env.filters["india"] = lambda at: (
     .strftime("%d %b, %H:%M")
 )
 templates.env.globals.update(
+    claim_types=CLAIM_TYPES,
     channels=dict(
         eval="Received by API",
         desk="Uploaded here",
@@ -189,7 +191,7 @@ def upload(
     request: Request,
     claim: Identifier = Form(),
     policy: Identifier = Form(),
-    network: bool = Form(False),
+    network: bool | None = Form(None),
     files: list[UploadFile] = File(),
 ):
     if not 1 <= len(files) <= 50 or sum(f.size or 0 for f in files) > MAX_BATCH:
@@ -319,6 +321,17 @@ def open_query(job):
     )
 
 
+def rules_for(job):
+    return rules_on(job.result["fields"].get("admission_date")) if job.result else RULEBOOKS[0]
+
+
+def may_set_network(job):
+    """The API names the network itself. For our own uploads an officer may, until the claim
+    is decided, and only where the rules of its date ask for it."""
+    ours = job.channel in ("desk", "trial") and job.status == "ready" and not job.action
+    return bool(ours and rules_for(job).outside)
+
+
 def detail(request, key, question=""):
     with SessionFactory() as session:
         job = get_job(session, request, key)
@@ -354,6 +367,12 @@ def detail(request, key, question=""):
             question=question,
             reply=reply_to(job, question) if question and job.trace else None,
             follow_up=open_query(job),
+            set_network=may_set_network(job),
+            outside=rules_for(job).outside,
+            # Read by an older build, so its proposal does not know the rules of its date.
+            outdated=job.trace
+            and not job.action
+            and job.trace.get("rulebook", RULEBOOKS[0].name) != rules_for(job).name,
             writes=config.SOAP_WRITES and job.channel != "eval",
             hook_only=config.SOAP_WRITES and job.channel == "eval",
         ),
@@ -391,6 +410,39 @@ def page_image(request: Request, key: str, page: int, row: int = -1):
     out = io.BytesIO()
     image.save(out, "JPEG", quality=90)
     return Response(out.getvalue(), media_type="image/jpeg")
+
+
+@router.post("/review/{key}/network")
+def set_network(request: Request, key: str, in_network: bool = Form()):
+    """Record whether the hospital is in the network and work the claim out again."""
+    with SessionFactory.begin() as session:
+        job = get_job(session, request, key)
+        if not may_set_network(job):
+            raise HTTPException(409, "The network of this claim cannot be changed")
+        hospital = job.trace.get("hospital")
+        again = dict(
+            network=in_network,
+            network_known=True,
+            status="queued",
+            attempts=0,
+            progress="Queued",
+            result=None,
+            trace=None,
+        )
+        # Checked again as it is written, because another officer may just have decided.
+        changed = session.execute(
+            update(EvalJob)
+            .where(EvalJob.id == key, EvalJob.status == "ready", EvalJob.action.is_(None))
+            .values(again)
+        )
+        if not changed.rowcount:
+            raise HTTPException(409, "Already reviewed")
+        if hospital:
+            known = dict(side=side(job.channel), name=hospital_key(hospital))
+            session.merge(Hospital(**known, in_network=in_network))
+        where = "in the network" if in_network else "outside the network"
+        log(session, job, f"Set {hospital or 'the hospital'} {where}", request.state.officer)
+    return RedirectResponse(f"/review/{key}", 303)
 
 
 @router.post("/review/{key}/action")

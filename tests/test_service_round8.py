@@ -86,7 +86,7 @@ def test_each_side_of_the_desk_cannot_reach_the_other(people):
     assert len(routes) >= 5
     for person, key in [*hidden.items(), *((evaluator, key) for key in more)]:
         for method, path in routes:
-            form = DECISION | dict(question="Why?") if method == "POST" else None
+            form = DECISION | dict(question="Why?", in_network="true") if method == "POST" else None
             reply = person.request(method, path.replace("KEY", key), data=form)
             assert reply.status_code == 404, (method, path)
         assert job(key).action is None and job(key).sync == "Not sent"
@@ -205,7 +205,7 @@ def test_two_workers_never_take_the_same_claim():
 def reading(decision="approve", bills=(), during=lambda: None):
     """Stands in for reading the papers. Something else may happen while they are read."""
 
-    def analyze(blobs, lookup, prior, save_image, progress):
+    def analyze(blobs, lookup, prior, save_image, progress, **_):
         copied = ["duplicate_bill"] if set(bills) & set(prior) else []
         result = dict(decision="query" if copied else decision, payable_amount=100)
         result |= dict(fraud_flags=copied, fields=dict(patient_name="Asha", total_billed=100))

@@ -8,7 +8,7 @@ moving part (no Redis or Celery) and the queue survives restarts.
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -38,6 +38,8 @@ class EvalJob(Base):
     policy_number: Mapped[str] = mapped_column(String(64))
     file_urls: Mapped[list] = mapped_column(JSON)
     network: Mapped[bool] = mapped_column(Boolean, default=True)
+    # False when the officer left it open. The hospital then decides, or an officer does.
+    network_known: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     # queued -> processing -> ready | failed  (names fixed by the organisers)
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
@@ -51,6 +53,16 @@ class EvalJob(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+
+class Hospital(Base):
+    """What an officer said about a hospital, so the next claim from it need not ask. The
+    evaluator's answers stay on the evaluator's side."""
+
+    __tablename__ = "hospitals"
+    side: Mapped[str] = mapped_column(String(16), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    in_network: Mapped[bool] = mapped_column(Boolean)
 
 
 class Event(Base):

@@ -34,7 +34,13 @@ def evaluate(pack, count, snapshots=None, save=None):
 
         start = perf_counter()
         files = ((pack / "claims" / key / name).read_bytes() for name in row["files"])
-        result, trace, keys = analyze(files, lookup, owners, lambda i, data: None)
+        result, trace, keys = analyze(
+            files,
+            lookup,
+            owners,
+            lambda i, data: None,
+            in_network=lambda hospital: row.get("network", True),
+        )
         for bill in keys:
             owners.setdefault(bill, key)
         times["end_to_end"].append(perf_counter() - start)
