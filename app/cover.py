@@ -9,6 +9,8 @@ from app.vocabulary import (
     ACCIDENT,
     CATARACT,
     EXCLUDED_CARE,
+    LENS_BILLED,
+    LENS_SURGERY,
     PAST,
     SUGGESTS_EXCLUDED,
     listed_treatments,
@@ -121,6 +123,17 @@ def mentioned_wait(fields, clinical, member, terms, narrative):
     )
 
 
+def unnamed_cataract(bundle):
+    """A lens operation in papers whose diagnosis and procedure never say cataract. Clauses 3.2
+    and 4.3 may both apply, and the model misses it too, so an officer has to look."""
+    if re.search(CATARACT, bundle["clinical"], re.I):
+        return False
+    told = [row for row in bundle.get("narrative", "").split("·") if not re.search(PAST, row, re.I)]
+    story = without_denials(" · ".join([bundle["clinical"], *told]))
+    billed = " · ".join(line["label"] for line in bundle["lines"])
+    return bool(re.search(LENS_SURGERY, story, re.I) or re.search(LENS_BILLED, billed, re.I))
+
+
 def without_denials(text):
     """Leave out what the record says did not happen, as in "no attempt at self-harm"."""
     return re.sub(r"\b(?:no|not|denies)\b[^.·]*", "", text, flags=re.I)
@@ -140,6 +153,15 @@ def check_cover(bundle, member, terms, reading):
             f"Check the {terms['listed_months']}-month condition mentioned in the "
             "discharge summary"
         )
+    if (
+        not denied
+        and member
+        and fields["admission_date"]
+        and "cataract" in terms.get("listed", ())
+        and date.fromisoformat(fields["admission_date"]) < wait_ends(member, terms)
+        and unnamed_cataract(bundle)
+    ):
+        issues.append("Check clause 3.2: a lens operation is usually for a cataract")
     present = [row for row in narrative.split("·") if not re.search(PAST, row, re.I)]
     early, _ = eligibility(fields, clinical, member, terms, " · ".join(present))
     if not denied and early == "3.1":

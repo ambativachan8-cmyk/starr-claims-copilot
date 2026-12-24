@@ -1,9 +1,11 @@
 import time
+from contextlib import nullcontext
 
 from fastapi.testclient import TestClient
 
 from app import config
 from app.main import app
+from scripts import probe
 
 CLAIM_BODY = {
     "claim_id": "TEST-1",
@@ -62,6 +64,10 @@ def test_submit_returns_status_url_and_job_becomes_ready(monkeypatch):
             "total_billed",
         }
         assert result["fraud_flags"] == []
+        assert result["claim_type"] == "inpatient"
+        # The check that the README offers for a live desk must accept the same answer.
+        monkeypatch.setattr(probe.httpx, "Client", lambda **_: nullcontext(client))
+        assert probe.probe("http://testserver", CLAIM_BODY) == result
 
 
 def test_unknown_job_is_404():

@@ -142,6 +142,13 @@ SUGGESTS_EXCLUDED = "|".join(
 )
 BOTH_EYES = r"\bbilateral\b|\bb/l\b|\bboth eyes?\b|\bou\b|(?=.*\b(?:right|re|rt)\b)(?=.*\b(?:left|le|lt)\b)"
 CATARACT = r"cataract|\bmotiy?a ?bind|\bphaco(?!mor|ly|mat|ana)|\bpciol\b|\bsics\b"
+# A new lens in the eye is nearly always for a cataract, even when no page says that word.
+LENS_SURGERY = (
+    r"\blens(?:es)? (?:\w+ ){0,2}(?:remov|extract|replac|exchang|implant|opaci|cloud)|lensectomy"
+    r"|(?:remov\w*|extract\w*|replac\w*|implant\w*|opaci\w*|cloud\w*) (?:of )?(?:\w+ ){0,2}lens"
+    r"|lenticular opaci|\biol\b|intra-?\s?ocular lens|\b[ei]cce\b"
+)
+LENS_BILLED = rf"{LENS_SURGERY}|\blens\b|intra-?\s?ocular"
 # The client's change request for 2027. A form may also print "Day care: No".
 DAY_CARE = r"\bday\W{0,3}care\b(?!(?: procedure| case| patient)?\s*[:?]\s*no\b)"
 NOT_DAY_CARE = r"\b(?:(?:not|never)(?: [a-z]+){0,4}|no) day\W{0,3}care\b"

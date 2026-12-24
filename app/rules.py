@@ -5,7 +5,7 @@ import re
 from datetime import date
 from fractions import Fraction as F
 
-from app.cover import DENIALS, check_cover
+from app.cover import DENIALS, check_cover, unnamed_cataract
 from app.policy import allowance, copay_at
 from app.rulebook import copays, is_day_care, long_stay, names_day_care, rules_on
 from app.schemas import ClaimResult
@@ -194,9 +194,13 @@ def cataract_limit(bundle, terms, insured, care, claimed):
     """Clause 4.3: (limit for this stay, eyes, what to check). The limit is None when the
     stay is not for a cataract."""
     clinical = bundle["clinical"]
-    if "cataract" not in terms or not re.search(CATARACT, clinical, re.I):
+    if "cataract" not in terms:
         return None, 0, None
     limit = allowance(terms["cataract"], insured)
+    if not re.search(CATARACT, clinical, re.I):
+        unnamed = claimed > limit and unnamed_cataract(bundle)
+        doubt = f"Check clause 4.3: a cataract operation is paid up to {rupees(limit)} per eye"
+        return None, 0, doubt if unnamed else None
     given = re.sub(HEDGED, " ", clinical, flags=re.I)
     # "Bilateral cataract" is a disease. Only the procedure says what was operated.
     done = bundle["chosen"].get("procedure", {}).get("value") or "cataract"

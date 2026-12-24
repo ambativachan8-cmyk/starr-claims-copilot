@@ -133,8 +133,13 @@ ROOM_RATES = [
 DATE_AND_CODE = re.compile(rf"^(?:{DATE})\s+(?:to\s+(?:{DATE})\s+)?(?:[a-z0]{{1,4}}\d{{2,5}}\s+)?", re.I)
 
 
-# "(H25.9)", "[H25.9]" or "(ICD-10: H25.9)" after a diagnosis. "(right eye)" stays.
-ICD_CODE = re.compile(r"\s*[(\[]\s*(?:icd[^)\]]*|[^)\]\s]*\d[^)\]\s]*)[)\]]?$", re.I)
+# "(H25.9)", "[H25.9]", "(ICD-10: H25.9)" or "/ H25.9" after a diagnosis. "(right eye)" and the
+# vertebrae "D11 / D12" stay.
+ICD_CODE = re.compile(
+    r"\s*[(\[]\s*(?:icd[^)\]]*|[^)\]\s]*\d[^)\]\s]*)[)\]]?$"
+    r"|(?<=[a-z]{3}) */ *[a-z][\doqil]\d(?:\.\d{1,2})?$",
+    re.I,
+)
 
 
 def normalize(value):

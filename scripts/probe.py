@@ -30,7 +30,14 @@ def probe(base, payload):
             sleep(0.3)
         assert body["status"] == "ready"
         result = body["result"]
-        assert set(result) == {"fields", "decision", "payable_amount", "fraud_flags"}
+        assert set(result) == {
+            "fields",
+            "decision",
+            "payable_amount",
+            "fraud_flags",
+            "claim_type",
+        }
+        assert result["claim_type"] in {"inpatient", "daycare"}
         assert set(result["fields"]) == {
             "patient_name",
             "admission_date",
@@ -48,6 +55,7 @@ def probe(base, payload):
         assert client.post(base + "/api/eval/claims", json=payload).json() == accepted
         print(
             "Replay stable",
+            result["claim_type"],
             result["decision"],
             result["payable_amount"],
             result["fraud_flags"],
