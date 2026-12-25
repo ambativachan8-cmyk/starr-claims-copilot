@@ -1,4 +1,4 @@
-# Evidence register · 24 December 2026 IST
+# Evidence register · 25 December 2026 IST
 
 **Scope** • Synthetic organizer data and the remote sandbox. No official hidden score is known. No points are claimed.
 
@@ -6,17 +6,19 @@
 |---|---|
 | Organizer labels, on the server, newest code | 20/20 decisions and amounts, 100/100 fields |
 | Claims never seen before, organizer's style, six exams | 114/117 decisions |
-| Claims never seen before, unfamiliar hospital designs, eight exams | 87/163 decisions. Nearly all the rest went to an officer |
+| Claims never seen before, unfamiliar hospital designs, nine exams | 98/187 decisions. Nearly all the rest went to an officer |
+| of which the latest, exam 11, on the live build | 11/24 decisions, 16/24 amounts. The other 13 went to an officer |
 | The rules for 2027, claims never seen before | 23/24 decisions, 24/24 amounts, 24/24 claim types |
-| Settled without an officer and wrong, on all 280 of those claims | 1 wrong approval and at least 2 wrong amounts, since fixed |
+| Settled without an officer and wrong, on all 304 of those claims | 1 wrong approval and at least 2 wrong amounts, since fixed |
 | Time and model cost, 60 organizer claims on the server | 8.1 s on average, 18 s at the 95th percentile, ₹0.17 a claim |
 
-These rows count the eight exams sealed until the code was frozen: 4, 5a, 5b, 6, 7, 8, 9 and 10. Two earlier exams scored lower and are listed below. The exam claims were written by separate Claude agents. They and their answers stay outside this repository, so exam scores cannot be repeated from it. The tests, the policy checks, the Compose install and the demo can.
+These rows count the nine exams sealed until the code was frozen: 4, 5a, 5b, 6, 7, 8, 9, 10 and 11. Two earlier exams scored lower and are listed below. The exam claims were written by separate Claude agents. They and their answers stay outside this repository, so exam scores cannot be repeated from it. The tests, the policy checks, the Compose install and the demo can.
 
 ### Builds
 
 | Build | Where it ran |
 |---|---|
+| `883a814` | On the live desk from 24 Dec, about 21:12. All four CI jobs passed. 80 records and 410 log entries compared before and after, none changed. Its code is `399894c` |
 | `399894c` | `b30a3ae` and one fix from [the check on the live desk](#sixteen-claims-through-the-live-hook) |
 | `b30a3ae` | On the live desk from 24 Dec, 20:29. All four CI jobs passed. The 63 records and 359 log entries on the server were compared field by field before and after, and none changed. Its code is `1afb04d` |
 | `1afb04d` | The release with the rules for 2027: `c95d54d` with [three small fixes](#the-rules-for-2027). In a throwaway copy on the server all 786 Linux tests passed, the update and the rollback kept every record, and the evaluator's steps passed with one real sandbox decision |
@@ -55,8 +57,32 @@ These rows count the eight exams sealed until the code was frozen: 4, 5a, 5b, 6,
 | **10, the rules for 2027, another new agent, scored on the server** | `c95d54d` | **23/24** | **24/24** | **0** | **0** | **1** | **0** | **0** |
 | of which organizer-style claims | | 15/15 | 15/15 | 0 | 0 | 0 | 0 | 0 |
 | of which new hospital designs | | 8/9 | 9/9 | 0 | 0 | 1 | 0 | 0 |
+| **11, another new agent, scored on the server** | `883a814` | **11/24** | **16/24** | **0** | **0** | **13** | **2** | **1** |
 
 This is the only table that estimates claims we have never seen. The hidden claims should look like the organizer's pack, where the frozen builds decided 114 of 117 correctly. On the harder unfamiliar designs, half or more still go to an officer. Exam 6 confirms that on harder pages: phone photos, tax invoices, carried-forward pages, pharmacy slips and Hindi. It ran through the evaluation API in a throwaway copy of the live container with the hosted model, at a median of 14.3 s and a maximum of 42.5 s a claim. No claim cost more than ₹1.74. Exam 7 ran the same way at a median of 16.1 s and a maximum of 26.4 s, and no claim cost more than ₹1.33. Its amounts were nearly all right. The 11 needless referrals were mostly small items under everyday names. Exam 8 ran once on 24 Dec at a median of 13.4 s and a maximum of 21.0 s, for ₹22.65 in all and at most ₹1.26 a claim. It read 129 of 150 fields exactly as the answer sheet words them. 16 of the other 21 are the doctor's wording of the diagnosis, such as "Snake bite, right foot" for "Snake bite". Exam 9 ran once on 24 Dec at a median of 9.4 s and a maximum of 37.3 s, for ₹19.91 in all and at most ₹1.98 a claim. **It also settled two claims for a wrong amount without asking anyone:** ₹83,930 where ₹77,935 was right, and ₹16,280 where ₹18,782 was right. Exams 5b and 10 ran once each on 24 Dec, both at a median of 7.9 s and a maximum of 21.6 s and 18.9 s, for ₹13.88 and ₹11.50 in all. They read 147 of 150 and 119 of 120 fields exactly. All three claims sent to an officer without need show the right amount. The files of 5b had SHA-256 `92cd8573…c08fe0` when sealed on 22 Dec, and the same on the day they were used. Its pages are cleaner than those of exams 6 to 9, so its score does not cancel theirs. The author of exam 4 first reproduced all 20 organizer labels from the policy text, then worked out its own answers. Blank cells were not recorded at the time.
+
+### Exam 11, on the live build
+
+On 25 Dec a new agent that saw only the brief and the policies wrote claims with simulated folded photos, handwriting, Hindi, split bills and discounts. The live build `883a814` sat them in a throwaway copy on the server, with the hosted model. These are first attempts. The live code has not changed since, so the misses are still there.
+
+| 24 claims | First attempt |
+|---|---:|
+| Decisions | 11/24 |
+| Payable exact | 16/24 |
+| Paid or rejected wrongly | 0 |
+| Sent to an officer without need | 13 |
+| Planted frauds flagged | 3/4 |
+| False fraud flags | 2 |
+| Names, admission and discharge dates | 24/24 each |
+| Total billed | 17/24 |
+| Mean error of the amount shown | ₹22,007 |
+| Median and longest time | 16.9 s and 63.4 s |
+| Model cost per claim | ₹0.92 |
+
+- **The amount shown can be far too low** on a bill printed day by day, on a running ledger with the pharmacy inside it, and when names and amounts are scanned apart. All of these went to an officer.
+- **Without the model**, on 14 further claims kept apart until the end: 4/14 decisions and 2/14 amounts. None was paid or rejected wrongly. They have not been tried with the model.
+- **Six Hindi bills with real handwritten digits** and printed-font words: all six went to an officer. All six names were right and no amount was.
+- **24 new chat questions:** 12 answered well. The other 12 said too little or quoted a weak line. None invented a fact or used another claim.
 
 ### The same claims after fixes
 
@@ -180,9 +206,28 @@ On 24 Dec at 20:38 we sent 16 invented claims to the public address, with the ho
 
 The 14 cover 31 Dec 2026 and 1 Jan 2027, a hospital outside the network with and without an age co-pay, the 30% ceiling, day care, a request without `network`, a net column after a discount, the same page twice, a cataract inside the wait, a lens operation that nobody calls a cataract, a knee implant, a room above the limit, crossed dates and a wrong total.
 
-`399894c` fixes the wrong payment. When a bill, or the other bills together, equal one line of another bill, an officer decides. None of 468 practice claims moves.
+`399894c` fixes the wrong payment. When a bill, or the other bills together, equal one line of another bill, an officer decides. None of 468 practice claims moves. On the live desk, build `883a814` then sent the same file to an officer, and also two memos that make up the line together. A separate memo for another amount was still paid. On 25 Dec all 34 application files in the running container matched that commit, and the same papers uploaded at the desk were held for an officer again. That question still shows ₹22,000 as the amount if the officer finds no overlap.
 
 **Claims in the queue during the update.** On a laptop, build `ebe4700` accepted five claims and was stopped while they waited. `b30a3ae` started on the same records and answered all five correctly, the one of 31 Dec 2026 by the old rules. A claim finished before the update kept its answer.
+
+### The reviewer's visit to the live desk
+
+On 24 Dec we signed in at the public address as `evaluator` in a browser and used two invented bills, with the answers worked out by hand first.
+
+| Step | Result on build `883a814` |
+|---|---|
+| Upload a January 2027 bill, network not known | ₹15,525 inside the network, ₹12,938 outside, held for an officer |
+| Set the hospital outside the network | ₹12,938, partial, with the 25% co-pay and each clause shown |
+| Click a bill line | That row is marked on the scan |
+| Ask why nursing was reduced | The right answer, with the bill lines and clauses quoted |
+| Ask about diabetes, then about France | "I couldn't find evidence for that in this claim." |
+| Save without a reason, or for more than the bill | Refused |
+| Override with a reason, then send once | Reconciled. The core holds ₹12,500 and gave a reference |
+| Send, save or change the network again | Refused, 409 |
+| Upload the same bill under another claim number | Duplicate bill, with a link to the first claim |
+| Open, ask, decide or send on two officers' claims by their address | 404 each time |
+
+This was our own laptop and our own claims. It shows that the desk works, not how well it reads unseen papers.
 
 ### Expenses no rule knows
 
@@ -402,7 +447,7 @@ The 60 organizer claims on the 4-core server, one at a time, with the hosted mod
 | Rules and checks | 0.01 | 0.01 |
 | End to end | 8.12 | 17.99 |
 
-The lookup runs beside page reading, so the steps add up to more than the whole. The model cost ₹0.17 a claim. Harder pages cost more: ₹0.29 on average in the fifty practice claims, and up to ₹1.74 in exam 6.
+The lookup runs beside page reading, so the steps add up to more than the whole. The model cost ₹0.17 a claim. Harder pages cost more: ₹0.29 on average in the fifty practice claims, ₹0.92 on average in exam 11, and up to ₹1.74 in exam 6.
 
 - On the laptop, live sandbox lookup had a median of 5.2 s and a maximum of 13.5 s. Two claims sent over HTTP during a 60-claim backfill finished in 11.6 s and 9.3 s.
 - Metered fees are ₹0 per claim with the local model. With the hosted one they were ₹0.11 on practice claims and ₹0.17 on the server. The server costs [about $119 for 40 days](docs/HOSTING.md#1-the-server) before tax, by estimate. At rollout add monthly hosting divided by completed claims, plus review time × wage.
@@ -438,11 +483,11 @@ Seven cases still differ from the reviewer's words. In three the policy is uncle
 | M2 · 18 | All 60 claims processed. PDF and image upload, five page kinds, joined two-page bills, progress and retries. [Tests](tests/test_robustness.py). | Unfamiliar layouts need an officer more often. No sustained load test. |
 | M3 · 20 | 20/20 exact amounts. Every line carries a reason and a clause quoted from the policy PDF. | The approval line needs confirmation. |
 | M4 · 10 | The organizer's labels hold no flags, so we count them on [the practice claims](#fraud-flags). A new claim reusing an earlier invoice was flagged over HTTP with the earlier claim named. | Edits that keep the totals and dates consistent are not detected. |
-| M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. The evaluator login passed 12 steps on the server on 23 Dec: upload, ledger, decision, sending, and a refusal at each door to the officers' claims. | The evaluator login is not switched on at the public desk yet. |
-| M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. On 23 Dec a throwaway copy of the desk on the server sent two invented decisions to the real sandbox. Five clicks at once sent one decision. In the second run we also deleted our receipt, and sending again returned the same reference number. | Faults of the real sandbox cannot be ordered, so expiry, busy and crash cases are proven against a stand-in. |
+| M5 · 12 | Browser check on 23 Dec on the laptop, with a stand-in core and at phone width too: queue, linked evidence, a cited chat answer, a missing reason, acceptance, sending and a lost receipt. An over-payment, an override, a second decision and a rejected copy were checked over HTTP. On the server, a throwaway copy passed the same steps over HTTP. Browser check on 22 Dec of the queue, ledger, citations, line questions and a saved acceptance, with no console errors. Source highlighting was checked in the browser on 21 Dec. The evaluator login passed 12 steps on the server on 23 Dec: upload, ledger, decision, sending, and a refusal at each door to the officers' claims. On 24 Dec it passed [the same visit on the live desk](#the-reviewers-visit-to-the-live-desk). | No single sign-on or roles. |
+| M6 · 10 | Live Login and GetPolicy for all 60 members. One authorized synthetic decision on 21 Dec, replayed with the same RequestId and read back. [Tests](tests/test_core.py) force timeout, expiry, busy and permanent faults. On 23 Dec a throwaway copy of the desk on the server sent two invented decisions to the real sandbox. Five clicks at once sent one decision. In the second run we also deleted our receipt, and sending again returned the same reference number. On 24 Dec the live desk sent one invented decision and reconciled it. | Faults of the real sandbox cannot be ordered, so expiry, busy and crash cases are proven against a stand-in. |
 | M7 · 12 | [The rules for 2027](#the-rules-for-2027): on 24 unseen claims 23 decisions and 24 amounts right at the first attempt. 14 of 14 hand-worked claims through the test hook, 7 before the change. [Unit tests](tests/test_new_rules.py) cover both sides of the cut-off, the client's own example, each day-care treatment, the 30% ceiling, an older database and claims already in the queue. Browser check on 24 Dec on the laptop: an officer set the network, and the claim went from ₹18,000 to ₹15,000. The same day the release build passed that step again, then a cited chat answer, a refused save without a reason, an override and a reconciled send to a stand-in core. | We have no list of network hospitals. Three readings of the request are for the client to confirm. |
 | G1 / G2 · 10 | [Evaluator](scripts/evaluate.py), separate counts for each kind of mistake, per-step timing, model cost, event log and 788 tests. To test the tests, single comparisons, signs and limits were broken on purpose: 162 in the payment rules and 436 in the bill reader. The gaps that could change an amount or accuse someone got 73 new tests with answers worked out by hand. None of them found a fault in the code. An independent agent then hunted for wrong payments and reproduced ten, each now fixed with [a test](tests/test_bill_traps.py). 65 changes to the reader still go unnoticed, mostly layout tolerances. | No tamper-proof log store. |
-| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, a rerun on the server gave 3/4 amounts and 18/20 fields, with all four sent to an officer to confirm. The fourth, in Devanagari digits, is misread and stops. It took a median of 17.9 s and at most ₹0.86 a claim. On 18 fresh simulated pages (23 Dec, one bill each, amounts drawn at random) the current reader got 56 of 67 Hindi amounts, 5 of 12 whole Hindi bills, all 24 Hindi dates and 34 of 36 English amounts. On another 18 fresh pages (24 Dec), reading a bill that does not add up a second time in larger parts raised Hindi amounts from 62 to 65 of 74 and whole Hindi bills from 5 to 6 of 12. English stayed at 33 of 36 amounts and 4 of 6 bills. In both runs every bill it got wrong was held for an officer, and none raised a fraud flag. Real handwriting is not measured. |
+| Bonus · up to 30 | Claim-scoped questions work in the browser, with the model answering and with it switched off. With it off, 575 of 577 generated questions on the 40 claims of exam 6 got the right line, the largest deduction or an honest "no evidence". The other two asked about an MRI of the ankle and got the claim's own MRI line. The image builds and starts in CI. | The full Compose install ran in CI and first passed 13 of 14 checks. The miss, a claim caught by a hard kill, led to a wait between retries. The next run passed every check. Three made-up claims with Hindi print or a handwriting font were read correctly and went to an officer. Four claims in a simulated Hindi pen hand scored 0/4 decisions and 1/4 amounts on first attempt. With a guide that makes the model copy each line first, a rerun on the server gave 3/4 amounts and 18/20 fields, with all four sent to an officer to confirm. The fourth, in Devanagari digits, is misread and stops. It took a median of 17.9 s and at most ₹0.86 a claim. On 18 fresh simulated pages (23 Dec, one bill each, amounts drawn at random) the current reader got 56 of 67 Hindi amounts, 5 of 12 whole Hindi bills, all 24 Hindi dates and 34 of 36 English amounts. On another 18 fresh pages (24 Dec), reading a bill that does not add up a second time in larger parts raised Hindi amounts from 62 to 65 of 74 and whole Hindi bills from 5 to 6 of 12. English stayed at 33 of 36 amounts and 4 of 6 bills. In both runs every bill it got wrong was held for an officer, and none raised a fraud flag. Real handwritten digits were first measured in [exam 11](#exam-11-on-the-live-build): six bills, no amount right, all held for an officer. A bill written wholly by hand is not measured. |
 
 ## How to repeat this
 
@@ -451,7 +496,7 @@ The README has the commands. The scorer runs the production analysis in pack ord
 ## Release gate
 
 1. Done: public repository, Mumbai server, HTTPS, private credentials and earlier claims.
-2. Publish a reviewer login that can reach only synthetic claims.
-3. From another network, send a fresh claim to the public address. Check the poll URL, the evidence, an override and a restart.
+2. Done: a reviewer login that can reach only synthetic claims.
+3. Done: fresh claims sent to the public address from another network, with the poll URL checked. Evidence and an override checked in a browser. Not done on the live desk: a restart while a claim is being read.
 4. Done: M7 with before and after tests.
 5. The entrant explains the code unaided and approves the submission. Both links lock.

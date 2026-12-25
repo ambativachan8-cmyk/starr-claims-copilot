@@ -2,15 +2,27 @@
 
 An officer can open a recommendation, select a bill line, see the highlighted scan, follow the policy clause and record a reasoned decision. A discrepancy stops automatic approval while preserving the estimated amount. Synthetic competition data only.
 
-**Live desk** • <https://starr.34-93-14-134.sslip.io>, on one server in Mumbai since 22 Dec 2026. [EVIDENCE.md](EVIDENCE.md) names the running build. Every desk page needs a login. The reviewer login will be listed here. None is published yet. [Health check](https://starr.34-93-14-134.sslip.io/health) answers without one.
+## For judges
+
+**Live desk:** <https://starr.34-93-14-134.sslip.io> · **User:** `evaluator` · **Password:** `Vach@5196`
+
+This login opens invented trial claims only. Never upload real patient data.
+
+1. Sign in and open `TRIAL-CLM008`. The bill prints a total of ₹97,250, but its lines add up to ₹57,250, so it waits for an officer.
+2. Click a bill line to see that row marked on the scan. Click a clause number, such as §4.2, to read the policy wording.
+3. Under **Ask this claim**, ask "Why was the payout reduced?" Then ask something the papers do not say.
+4. Press **New claim** and upload a bill and a discharge summary, with a policy number from your claims pack. Leave the network on "Take it from the hospital" to see both amounts on a claim from 2027.
+5. Save a decision with a reason, then press **Send to sandbox**. All reviewers share 15 sends. If none are left, `TRIAL-JUDGE-M7-OUTSIDE` shows a finished one.
+
+**Sending a claim again:** use the same `claim_id`. The same bill under a new ID is flagged as a duplicate, on the desk and in the [evaluation API](#exercise-the-contract).
+
+**Status on 25 Dec 2026** • The live desk runs build `883a814`, on one server in Mumbai. The client's [rules for 2027](#the-rules-for-2027) are live since 24 Dec. Results: 20/20 decisions and amounts on the organizer's labelled claims. On new claims in the organizer's style, 114/117 decisions right at the first attempt, across six blind exams on earlier builds. On a deliberately hard exam of folded photos, handwriting and split bills, this build got 11/24, with none paid or rejected wrongly, and the other 13 went to an officer. [All results](EVIDENCE.md). [Health check](https://starr.34-93-14-134.sslip.io/health) answers without a login.
 
 ![A claim on the desk. The officer clicked Room rent, and that row is marked on the scanned bill](docs/review.jpg)
 
 The patient, hospital and policy in this picture are invented.
 
-**Status on 24 Dec 2026** • [Hosted](docs/HOSTING.md) and tested on the server and on a laptop. [Which build ran where](EVIDENCE.md#builds). The client's [rules for 2027](#the-rules-for-2027) are live since 24 Dec.
-
-[Architecture](ARCHITECTURE.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
+[Architecture](ARCHITECTURE.md) · [Hosting](docs/HOSTING.md) · [Rollout](docs/ROLLOUT.md) · [Results and limitations](EVIDENCE.md) · [Changes](CHANGELOG.md)
 
 ## Try it in two minutes
 
@@ -37,7 +49,7 @@ python -m venv .venv
 
 Set environment values from [.env.example](.env.example) before starting. Use private environment injection on synced machines. Use the organizer's SOAP_USER and SOAP_PASSWORD for sandbox lookups. Missing membership or policy wording sends the proposal to review. Put Tesseract on PATH, at the standard Windows installation path, or set TESSERACT to the executable.
 
-**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. EVALUATOR_PASSWORD adds the login `evaluator`, which reaches only synthetic trial claims. Claims sent through the evaluation API stay with the officers, so upload a claim at the desk to follow it there. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its reviewer login is not published yet. Never use real patient data.
+**Test login.** Open [the local desk](http://127.0.0.1:8011/). Native loopback with no configured password or public origin needs no login. With OFFICER_PASSWORD set, use HTTP Basic as `officer` with the configured password. OFFICERS adds named logins such as `asha:secret,ravi:secret`, and the activity log then shows who decided. EVALUATOR_PASSWORD adds the login `evaluator`, which reaches only synthetic trial claims. Claims sent through the evaluation API stay with the officers, so upload a claim at the desk to follow it there. A nonlocal request cannot open the desk without configured credentials. The public desk always asks for a login, and its evaluator login is [at the top of this page](#for-judges). Never use real patient data.
 
 ## The rules for 2027
 
@@ -105,7 +117,7 @@ Set EVAL_HOOK_ENABLED=true. On a released host, set PUBLIC_BASE_URL to its exact
 {"claim_id":"DEMO-100","policy_number":"P-100","files":["https://example.org/invoice.pdf"],"network":true}
 ```
 
-The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields, fraud_flags and claim_type. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job. A failed job runs again, and a new release analyses the claim afresh.
+The example URL illustrates shape only. The body returned is `{"status_url":"..."}`. GET that URL verbatim. The status moves through queued and processing to ready or failed. The ready result contains decision, payable_amount, fields, fraud_flags and claim_type. See [the schema](app/schemas.py). Job details and patient pages are kept off the polling response. An identical retry reuses the job. A failed job runs again, and a new release analyses the claim afresh. A retry must keep the same `claim_id`. The same bill under a new ID is flagged as `duplicate_bill` and goes to an officer.
 
 ```powershell
 # For an approved release, use a new private input JSON and the actual HTTPS base
@@ -150,8 +162,8 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | M2 | Images and PDFs, shadow and rotation repair, common bill layouts, joined multi-page bills, progress and retries | Unreadable text goes to an officer. Devanagari digits, real handwriting, sustained load |
 | M3 | Three plans, a reason and clause on every line, every limit read from the policy PDF and checked by the model with quotes, treatments checked against the waiting-period and exclusion clauses | Client to confirm the [approval line](ARCHITECTURE.md#the-approval-line) |
 | M4 | Four flags, named earlier claim, history backfill | Real tampering beyond totals and dates |
-| M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Public judge login |
-| M6 | Session refresh, retries, idempotent submit and reconciliation | Hosted officer push |
+| M5 | Queue, linked evidence, accept or override with reason, named officers, audit and elapsed time | Single sign-on and roles |
+| M6 | Session refresh, retries, idempotent submit and reconciliation | Faults of the real core cannot be ordered, so they are tested against a stand-in |
 | M7 | Rules chosen by admission date, day-care claims, co-pay outside the network, claim type in the hook and the desk, network set by an officer | Client to confirm [three readings](CHANGELOG.md) of the request |
 | G1/G2 | Reproducible scorer, robustness tests, trace and action events | Actual hosting bill. The [cost](docs/HOSTING.md#1-the-server) is an estimate |
 | Bonus | Claim-scoped questions. Full Compose install with HTTPS passes in CI, and the desk is live in Mumbai with no stored AWS key. With the hosted model, Hindi print is read and an officer confirms it | Real Hindi handwriting |
@@ -174,5 +186,7 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 24 Dec | An independent Claude agent worked 37 hard claims out by hand, and two others wrote an eighth and a ninth exam. Claude Code settled each disagreement, sat each exam once on a frozen build and fixed its general faults. | Each first score was recorded before any fix. The ninth found two wrong amounts on the live build. The organizer's 20 labels still match in full. |
 | 24 Dec | Claude Code built the client's rules for 2027, starting from failing cases. | Amounts were worked out by hand first. The 414 older practice claims were run again and none moved. |
 | 24 Dec | A separate Claude agent wrote a tenth exam from the client's request. Claude Code sat it and the sealed exam 5b once each on the frozen build, and checked the sums against a second calculator on 12,000 random claims. | Both first scores were recorded before anyone opened the answers. Three faults found on the way were then fixed and are listed in [EVIDENCE.md](EVIDENCE.md#the-rules-for-2027). |
+| 24–25 Dec | Claude Code sent 16 invented claims to the live desk and walked through it in a browser as a reviewer. | One claim was overpaid because a pharmacy charge stood on two papers. The fix has a test and was checked again on the live desk. |
+| 25 Dec | A new Claude agent wrote an eleventh exam from the brief and the policies alone. Claude Code sat it on the live build. | The first score is [recorded as it was](EVIDENCE.md#exam-11-on-the-live-build). The live code was not changed afterwards. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.
