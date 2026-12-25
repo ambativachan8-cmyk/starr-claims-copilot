@@ -514,6 +514,7 @@ def combine(docs, member, prior_bills):
         ),
         narrative=" · ".join(map(story, docs)),
         says_day_care=any(map(says_day_care, docs)),
+        times=[time for doc in docs for time in doc.get("times", [])],
         hospital=hospital_name(docs),
         bill_keys=list(bills),
         lines=lines,

@@ -40,6 +40,16 @@ DATE = (
     r"|\d{1,2}[-/][a-z]{3}[-/]\d{2}(?![\d/.-])"
     r"|\d{1,2}-\d{1,2}-\d{2}(?![\d/.-])|\d{1,2}/\d{1,2}/\d{2}(?![\d/.-])"
 )
+# "6:20 pm", "6.20 p.m.", "18:20" or "18:20:00 hrs", with nothing unread behind it.
+CLOCK = (
+    r"(\d{1,2})([:.])(\d\d)(?::\d\d)?\s*(?:([ap])\.?\s?m\b\.?|(hrs?|hours?)\b\.?)?(?!\s*[\w:])"
+)
+AFTER_DATE = re.compile(rf"(?:{DATE})[T\s,|@(-]*(?:(?:at|time)\b[\s:.-]*)?{CLOCK}", re.I)
+# "Admission time: 18:20" or "Time of discharge 1:40 pm"
+OWN_LABEL = re.compile(
+    rf"\b(?:time of (admission|discharge)|(admission|discharge) time)[\s:.|-]*{CLOCK}", re.I
+)
+STAY = ("admission_date", "discharge_date")
 VALUES = {
     "patient_name": r"([a-z][a-z .']{2,59})",
     # Demand "/", "years" or the end after the digits. "31 / F" misread as "3L/F" is an
@@ -158,6 +168,40 @@ def parse_date(raw):
         return date(year, int(parts[1]), int(parts[0])).isoformat()
     text = f"{parts[0]} {parts[1][:3]} {year}"
     return datetime.strptime(text, "%d %b %Y").date().isoformat()
+
+
+def read_clock(match):
+    """Minutes since midnight, and what shows which half of the day is meant: "am/pm", "24" for
+    a 24-hour clock, or "" when "6:20" could be either. None when it is no usable time."""
+    hour, mark, minute, half, hours = match.groups()[-5:]
+    hour, minute = int(hour), int(minute)
+    if hour > 23 or minute > 59 or not (half or hours or mark == ":"):
+        return None
+    if half:
+        if (hour > 12 and half in "aA") or (hour == 0 and half in "pP"):
+            return None
+        hour = hour % 12 + 12 * (half in "pP")
+    if not hour and not minute:
+        return None  # Software prints 00:00 when nobody entered a time.
+    return hour * 60 + minute, "am/pm" if half else "24" if hours or hour > 12 or not hour else ""
+
+
+def read_times(row, found):
+    """The printed admission and discharge times of a clearly read row, as (field, date, minutes,
+    clock). The date is None when the time has a label of its own."""
+    seen = [(field, raw, AFTER_DATE.match(raw)) for field, raw, *_ in found if field in STAY]
+    seen += [(f"{(m[1] or m[2]).lower()}_date", None, m) for m in OWN_LABEL.finditer(row["text"])]
+    for field, raw, match in seen:
+        if not match or not (clock := read_clock(match)):
+            continue
+        digits = f"{match.groups()[-5]}{match.groups()[-4]}{match.groups()[-3]}"
+        words = [sure for word, sure in row.get("sure", []) if digits in word]
+        if min([row.get("confidence", 100), *words]) < 80:
+            continue
+        try:
+            yield field, raw and read_value(field, raw), *clock
+        except ValueError:
+            continue
 
 
 def number(raw):
@@ -338,6 +382,8 @@ def parse(rows, page):
             found += [("bill_number", match[1]) for match in cells if match]
         if kind != "discharge" and re.match(rf"\W*(?:{SHORT_DIAGNOSIS})\b", text, re.I):
             found = [item for item in found if item[0] != "diagnosis"]
+        if times := list(read_times(row, found)):
+            doc.setdefault("times", []).extend(times)
         for field, raw, *line in found:
             try:
                 value = read_value(field, raw)

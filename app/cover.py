@@ -124,6 +124,36 @@ def mentioned_wait(fields, clinical, member, terms, narrative):
     )
 
 
+def short_stay(bundle):
+    """What to check under clause 1.1 when the printed times prove a stay of one night to be
+    under 24 hours. A missing or unclear time proves nothing, so nothing changes."""
+    dates = [bundle["fields"][key] for key in ("admission_date", "discharge_date")]
+    if not all(dates):
+        return None
+    first, last = map(date.fromisoformat, dates)
+    if last - first != timedelta(days=1):
+        return None
+    times = bundle.get("times", [])
+    # "09:30" is the morning when another time here, such as 18:20, uses the 24-hour clock.
+    whole_day = any(clock == "24" for *_, clock in times)
+    came, left = (
+        [(at, clock) for field, day, at, clock in times if field == name and day in (None, value)]
+        for name, value in zip(("admission_date", "discharge_date"), dates)
+    )
+    if not came or not left or any(not clock and not whole_day for _, clock in came + left):
+        return None
+    # Two pages may print different times. Take the longest stay they allow.
+    start, end = min(at for at, _ in came), max(at for at, _ in left)
+    if end >= start:
+        return None
+    hours, minutes = divmod(24 * 60 + end - start, 60)
+    return (
+        f"Check clause 1.1: hospitalisation needs 24 hours in a row. The printed times, "
+        f"{start // 60:02}:{start % 60:02} to {end // 60:02}:{end % 60:02} the next day, "
+        f"show {hours} h {minutes:02} min"
+    )
+
+
 def unnamed_cataract(bundle):
     """A lens operation in papers whose diagnosis and procedure never say cataract. Clauses 3.2
     and 4.3 may both apply, and the model misses it too, so an officer has to look."""

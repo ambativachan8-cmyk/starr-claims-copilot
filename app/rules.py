@@ -5,7 +5,7 @@ import re
 from datetime import date
 from fractions import Fraction as F
 
-from app.cover import DENIALS, check_cover, unnamed_cataract
+from app.cover import DENIALS, check_cover, short_stay, unnamed_cataract
 from app.policy import allowance, copay_at
 from app.rulebook import copays, is_day_care, long_stay, names_day_care, rules_on
 from app.schemas import ClaimResult
@@ -286,6 +286,11 @@ def adjudicate(bundle, member, policy, reading=None, in_network=True):
         for key in ("room", "icu")
     )
     limits = (daily, icu_daily)
+    # Day care needs no 24 hours, clause 4.3 pays cataract surgery, and a denied claim stays denied.
+    exempt = day_care or denied or re.search(CATARACT, bundle["clinical"], re.I)
+    short = None if exempt else short_stay(bundle)
+    if short:
+        issues.append(short)
     daily, ratio, warning = room_ratio(bundle, daily, icu_daily)
     if day_care:
         if (warning or ratio < 1) and long_stay(bundle):
@@ -380,6 +385,8 @@ def adjudicate(bundle, member, policy, reading=None, in_network=True):
     needed = {code for line in lines for code in line["codes"]}
     if bundle["flags"]:
         needed.add("7.4")
+    if short:
+        needed.add("1.1")
     if policy and not needed.issubset(policy["clauses"]):
         issues.append("Missing citation")
     billed = F(str(fields["total_billed"] or 0))
