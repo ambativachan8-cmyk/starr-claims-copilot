@@ -1,6 +1,7 @@
 """Server-rendered review desk. Human decisions never replace automated proposals."""
 
 import io
+import math
 import secrets
 import statistics
 import re
@@ -28,12 +29,14 @@ from sqlalchemy.orm import aliased
 
 from app import chat, config
 from app.database import SessionFactory
+from app.extract import CONTRADICTED, REPAIRED, UNREADABLE
 from app.files import MAX_BATCH, MAX_FILE
 from app.jobs import enqueue, log
 from app.models import EvalJob, Event, Hospital, new_job_id
 from app.rulebook import RULEBOOKS, rules_on
 from app.rules import CLAIM_TYPES, indian, rupees
 from app.schemas import Decision, Identifier
+from app.vision import CONFIRM_AMOUNTS
 from app.worker import flag_copies, hospital_key, side
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -143,6 +146,71 @@ def get_job(session, request, key):
     return job
 
 
+def decided(action):
+    """A saved query still waits for its outcome, so it is not a final decision."""
+    return bool(action) and action["decision"] != "query"
+
+
+def span(seconds):
+    """A waiting time in the unit an officer would use."""
+    for size, unit in ((86400, "days"), (3600, "hours")):
+        if seconds >= 2 * size:
+            return f"{seconds / size:.1f} {unit}"
+    return f"{seconds / 60:.1f} min"
+
+
+def turnaround(session, request):
+    """From receipt to the final decision, over every claim on this side of the desk."""
+    claims = session.execute(
+        select(
+            EvalJob.created_at, EvalJob.action, EvalJob.result["decision"].as_string()
+        ).where(own_side(request), EvalJob.channel != "history")
+    ).all()
+    final = [claim for claim in claims if decided(claim[1])]
+    times = sorted(
+        (
+            datetime.fromisoformat(action["at"]) - received.replace(tzinfo=timezone.utc)
+        ).total_seconds()
+        for received, action, _ in final
+    )
+    # Answering a query overrides nothing. The desk had left that decision to the officer.
+    proposed = [action for _, action, proposal in final if proposal != "query"]
+    overrode = sum(action["mode"] == "Overrode" for action in proposed)
+    return dict(
+        waiting=len(claims) - len(final),
+        median=span(statistics.median(times)) if times else "—",
+        slowest=span(times[-math.ceil(len(times) / 10)]) if times else "—",
+        overrides=f"{100 * overrode / len(proposed):.0f}%" if proposed else "—",
+        overrode=overrode,
+        proposed=len(proposed),
+    )
+
+
+# What the reader says when it could not read a whole bill, or the bill does not add up.
+AMOUNT_DOUBTS = {
+    UNREADABLE,
+    REPAIRED,
+    CONTRADICTED,
+    CONFIRM_AMOUNTS,
+    "Incomplete invoice",
+    "Bill rows could not all be read, so check the total",
+    "A later total on the bill is higher",
+    "Unmapped item: ",  # a row whose name could not be read at all
+}
+
+
+def amount_confirmed(job):
+    """Whether the officer may take the proposed amount as read. The API answer stays as it is."""
+    if not job.result or decided(job.action):
+        return True
+    return bool(
+        job.result["fields"].get("total_billed")
+        and "total_mismatch" not in job.result["fraud_flags"]
+        and not AMOUNT_DOUBTS & set(job.trace["issues"])
+        and not any(issue.endswith("could not be read") for issue in job.trace["issues"])
+    )
+
+
 @router.get("/")
 def queue(request: Request):
     with SessionFactory() as session:
@@ -152,14 +220,7 @@ def queue(request: Request):
             .order_by(EvalJob.created_at.desc())
             .limit(150)
         ).all()
-    times = [
-        (
-            datetime.fromisoformat(j.action["at"])
-            - j.created_at.replace(tzinfo=timezone.utc)
-        ).total_seconds()
-        for j in jobs
-        if j.action
-    ]
+        speed = turnaround(session, request)
     return templates.TemplateResponse(
         request,
         "queue.html",
@@ -167,7 +228,7 @@ def queue(request: Request):
             jobs=jobs,
             evaluator=is_evaluator(request),
             refresh=any(j.status in ("queued", "processing") for j in jobs),
-            median=round(statistics.median(times) / 60, 1) if times else None,
+            speed=speed,
             waiting=[
                 j
                 for j in jobs
@@ -367,6 +428,7 @@ def detail(request, key, question=""):
             question=question,
             reply=reply_to(job, question) if question and job.trace else None,
             follow_up=open_query(job),
+            confirmed=amount_confirmed(job),
             set_network=may_set_network(job),
             outside=rules_for(job).outside,
             # Read by an older build, so its proposal does not know the rules of its date.

@@ -14,7 +14,7 @@
 <div class="split">
 <div class="ledger">
 <section class="proposal">
-<div class="top"><div><small>{{'Payable if the questions are cleared' if r.decision=='query' else 'Proposed payable'}}</small><h2>{{r.payable_amount|money}}</h2></div><span class="tag {{r.decision}}">{{r.decision|title}}</span></div>
+<div class="top"><div>{% if confirmed %}<small>{{'Payable if the questions are cleared' if r.decision=='query' else 'Proposed payable'}}</small><h2>{{r.payable_amount|money}}</h2>{% else %}<h2>Amount not confirmed</h2><small>{{r.payable_amount|money}} payable on what was read so far</small>{% endif %}</div><span class="tag {{r.decision}}">{{r.decision|title}}</span></div>
 <div class="bar"><i style="width:{{100*r.payable_amount/(r.fields.total_billed or 1)}}%"></i></div>
 <div class="top"><a href="#lines">Billed {{r.fields.total_billed|money}}</a><span>Deducted {{((r.fields.total_billed or 0)-r.payable_amount)|money}}</span></div>
 <p><b>{{t.why}}</b></p>

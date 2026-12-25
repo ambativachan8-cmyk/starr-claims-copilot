@@ -118,7 +118,7 @@ def test_new_documents_override_and_reconcile(monkeypatch, tmp_path):
         )
         assert client.post(path + "/action", data=data).status_code == 409
         assert client.post(path + "/sync").status_code == 409
-        assert "Median time to decide" in client.get("/").text
+        assert "Receipt to final decision" in client.get("/").text
         # A public desk may only send a limited number of decisions to the core.
         monkeypatch.setattr(config, "SOAP_WRITE_LIMIT", 0)
         monkeypatch.setattr(config, "SOAP_WRITES", True)

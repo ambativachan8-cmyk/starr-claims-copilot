@@ -75,9 +75,10 @@ separately. Publish counts beside percentages, and p50 and p95 by plan and hospi
 | Model cost | Rupees a claim | `model_inr` in the trace | About ₹0.16 |
 | Rework minutes, complaints | As the insurer counts them now | Time sheet and complaint register. The desk records neither | No worse |
 
-The desk's own "Median time to decide" starts at upload, covers the latest 150 claims and counts a query
-as decided. Do not report it as turnaround. There is no report screen, so an engineer reads these from
-the database.
+The queue page shows the median and the slowest 10% from upload to final decision, the claims without one,
+and the override rate. A query is not final, and answering one is not an override. Its clock starts at
+upload, so join the insurer's intake record before reporting turnaround. An engineer reads the other
+metrics from the database.
 
 **Measured so far.** On one 4-core server in Mumbai, 60 past synthetic claims took a median of about 7 s
 of processing, at most 19.6 s, at a mean model cost of about ₹0.16. At 40,000 claims a month that is about
