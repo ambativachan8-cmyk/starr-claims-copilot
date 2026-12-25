@@ -281,3 +281,9 @@ It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18
 **Found on the live desk the same evening**
 
 - Send a claim to an officer when one bill equals a line of another. "Pharmacy 6,000" on the hospital bill and a pharmacy memo of 6,000 had both been paid. [The check](EVIDENCE.md#sixteen-claims-through-the-live-hook) that found it.
+
+## 25 December 2026 · Clearer desk and the 24-hour rule
+
+- Send a claim to an officer, citing clause 1.1, when clearly printed admission and discharge times show less than 24 hours. A printed 19-hour stay had been paid. The amount stays, and nothing is rejected for this. A missing or unclear time changes nothing. Day-care claims under the 2027 rules and cataract surgery are left out.
+- Show "Amount not confirmed" on the desk when a bill was not fully read or does not add up, with the amount read so far below it. The API result is the same.
+- Show the median and the slowest 10% from receipt to final decision on the queue page, with the claims still open and the override rate. A saved query is not a final decision.
