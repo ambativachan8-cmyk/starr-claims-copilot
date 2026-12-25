@@ -16,7 +16,7 @@ This login opens invented trial claims only. Never upload real patient data.
 
 **Sending a claim again:** use the same `claim_id`. The same bill under a new ID is flagged as a duplicate, on the desk and in the [evaluation API](#exercise-the-contract).
 
-**Status on 25 Dec 2026** • The live desk runs build `883a814`, on one server in Mumbai. The client's [rules for 2027](#the-rules-for-2027) are live since 24 Dec. Results: 20/20 decisions and amounts on the organizer's labelled claims. On new claims in the organizer's style, 114/117 decisions right at the first attempt, across six blind exams on earlier builds. On a deliberately hard exam of folded photos, handwriting and split bills, this build got 11/24, with none paid or rejected wrongly, and the other 13 went to an officer. [All results](EVIDENCE.md). [Health check](https://starr.34-93-14-134.sslip.io/health) answers without a login.
+**Status on 25 Dec 2026** • The live desk runs build `2d990a5`, on one server in Mumbai. The client's [rules for 2027](#the-rules-for-2027) are live since 24 Dec. Results: 20/20 decisions and amounts on the organizer's labelled claims. On new claims in the organizer's style, 114/117 decisions right at the first attempt, across six blind exams on earlier builds. On a deliberately hard exam of folded photos, handwriting and split bills, build `883a814`, live until 25 Dec, got 11/24, with none paid or rejected wrongly, and the other 13 went to an officer. [All results](EVIDENCE.md). [Health check](https://starr.34-93-14-134.sslip.io/health) answers without a login.
 
 ![A claim on the desk. The officer clicked Room rent, and that row is marked on the scanned bill](docs/review.jpg)
 
@@ -187,6 +187,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 24 Dec | Claude Code built the client's rules for 2027, starting from failing cases. | Amounts were worked out by hand first. The 414 older practice claims were run again and none moved. |
 | 24 Dec | A separate Claude agent wrote a tenth exam from the client's request. Claude Code sat it and the sealed exam 5b once each on the frozen build, and checked the sums against a second calculator on 12,000 random claims. | Both first scores were recorded before anyone opened the answers. Three faults found on the way were then fixed and are listed in [EVIDENCE.md](EVIDENCE.md#the-rules-for-2027). |
 | 24–25 Dec | Claude Code sent 16 invented claims to the live desk and walked through it in a browser as a reviewer. | One claim was overpaid because a pharmacy charge stood on two papers. The fix has a test and was checked again on the live desk. |
-| 25 Dec | A new Claude agent wrote an eleventh exam from the brief and the policies alone. Claude Code sat it on the live build. | The first score is [recorded as it was](EVIDENCE.md#exam-11-on-the-live-build). The live code was not changed afterwards. |
+| 25 Dec | A new Claude agent wrote an eleventh exam from the brief and the policies alone. Claude Code sat it on build `883a814`, which was live then. | The first score is [recorded as it was](EVIDENCE.md#exam-11-on-build-883a814). |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.
