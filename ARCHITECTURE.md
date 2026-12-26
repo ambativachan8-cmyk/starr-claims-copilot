@@ -10,17 +10,17 @@ flowchart LR
     U[Officer upload] --> Q
     Q --> W[Single worker]
     W --> P[Even out light, turn upright, deskew]
-    P --> O[Tesseract, several pages at once]
-    O -->|facts missing or bill does not add up| P
+    P --> O[Tesseract and RapidOCR read every page]
+    O --> C[Compare: read alike, or by one reader alone]
     W --> S[SOAP Login and GetPolicy]
-    O --> R[Reconcile evidence and compute lines]
+    C --> R[Reconcile evidence and compute lines]
     S --> R
     D[Local policy PDFs] --> R
     D --> L[Local clause reader]
-    O --> L
+    C --> L
     L -->|suggestion only| R
     R -->|doubt or accusation| V[Vision model reads the pages again]
-    V -->|only what OCR text and arithmetic support| R
+    V -->|only what a page reader or arithmetic supports| R
     R --> Q
     Q --> G[GET status URL]
     Q --> H[Desk and highlighted pages]
@@ -58,25 +58,25 @@ A fingerprint covers the code version, channel, claim, policy, network and order
 
 1. **A label can sit anywhere in a row.** The next label ends its value, so two-column headers work. Spellings live in [vocabulary.py](app/vocabulary.py), apart from the parser.
 2. **The last number in a bill row is the amount.** Serial, quantity and rate columns do not matter.
-3. **The printed total is a checksum.** A bill that adds up was read correctly. One that does not is read again at other sizes. A forged total never adds up, so it survives as evidence. The same sum finds the table in a strange layout. When a column of numbers adds up to the total printed below it, those rows are the bill.
-4. **Readings vote only when none is complete.** Each bill line takes the amount most readings agree on. The printed total still has to confirm the result.
+3. **Two independent readers see every page.** Tesseract and [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache-2.0, on the same machine, no network) find and read text in different ways. Both get the same straightened picture and both texts go through the same parser. [readings.py](app/readings.py) shows the officer the better reading and marks as `alone` every amount, name, date and number that the other reader did not print at the same height. A value read by one reader may raise a question. It never pays, rejects or accuses.
+4. **The printed total is a checksum.** A forged total never adds up, so it survives as evidence. The same sum finds the table in a strange layout. The sum cannot see a digit that was misread alike in a row and in the total. The second reader does.
 5. **Failing to read is never an accusation.** A page that misses its own "Carried forward" lost a row. Tax summary lines under rows that already reach the total are not charged again. A garbled name or age, a hole in the table or an unreadable row becomes a check for the officer, not a fraud flag.
 
-## The second reading
+## When the two readers differ
 
-A claim with open questions or a fraud flag gets its pages read again by a vision model before an officer sees it. The model only copies the page. Code then decides what to believe.
+A claim with open questions or a fraud flag gets its pages read once more by a vision model before an officer sees it. The model only copies the page. Code then decides what to believe.
 
 | What the model says | What code does |
 |---|---|
-| A value that is also in the OCR text | Believes it. Two independent readers saw it |
-| Bill lines that add up to a total OCR also saw | Believes them |
-| Lines that miss a total both readers saw, with every amount seen twice | Flags a forged total |
-| A total that OCR did not see, or a different story from a bill OCR read completely | Keeps the first reading |
-| Another name for a row OCR read, or an amount OCR read differently by ₹10 or more | Keeps the first reading if OCR read the whole bill. Otherwise an officer confirms it |
-| A room rate that is not printed on the page | Ignores it |
+| A value that one of the two page readers also printed | Believes it. It has now been read alike twice |
+| A value that both page readers read differently from the model | Keeps what the two readers read |
+| Bill lines that add up to a total a page reader also printed | Believes each amount that a page reader printed. An officer confirms any other |
+| Lines that miss the printed total, with every amount seen twice | Flags a forged total |
+| Another kind of expense beside an amount, or a room rate that is not printed | Leaves it to an officer |
 | A date that another page of the claim also prints, or an operation that the bill names too | Believes it |
-| An amount that OCR saw only at another page size, in a bill that adds up | Keeps the first reading, and an officer confirms it. One misread digit can make a bill fit a forged total |
 | A value only the model saw, such as handwriting | Shows it, and an officer confirms it. It never raises a fraud flag |
+
+Whatever is still read by one reader only becomes a question that names it, such as "The bill amount for Pharmacy on page 2 is not clear enough to trust. Ask for a clearer photo of that page". A page that neither reader can make sense of is named too, because it may be a bill. A blank page is not.
 
 OCR knows only English print. A page where it finds almost no words is probably handwritten or in Hindi, so the model gets two questions. It first copies every line in its own script, beside a [chart of the ten Hindi digits](app/hindi_digits.png), and then fills the fields from that copy alone. An officer confirms every such bill, even when it adds up, because one misread digit can change a row and the total alike. When it does not add up, the officer still sees the rows and is asked to check them. When the copied bill does not add up, the model copies the page once more in three larger, overlapping parts. That reading is used only when it adds up to the total seen the first time, so it can correct a digit and cannot invent a bill.
 

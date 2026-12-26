@@ -101,7 +101,7 @@ Any server that speaks the OpenAI chat format can replace the local model. Use o
 | READER_URL | Address before `/v1/chat/completions` |
 | READER_MODEL, READER_KEY | Model name and key. Leave both empty for the local model |
 | READER_ROLE | On a Google Cloud server, an AWS role to borrow instead of a key. See [hosting](docs/HOSTING.md) |
-| VISION_ENABLED | true only for a model that can see. It gives doubtful pages a [second reading](ARCHITECTURE.md#the-second-reading) and is off by default |
+| VISION_ENABLED | true only for a model that can see. It gives doubtful pages a [second reading](ARCHITECTURE.md#when-the-two-readers-differ) and is off by default |
 | READER_INPUT_INR, READER_OUTPUT_INR | ₹ per million tokens, so each claim shows what it cost |
 | READER_DAILY_INR, READER_TOTAL_INR | After this many ₹ in a day, or in all, the desk stops calling the model and the rules carry on. The evaluation address is public, so a stranger could spend the credit. They need both prices above. 0 is no limit |
 
@@ -188,5 +188,6 @@ SOAP_WRITES defaults to false, and SOAP_WRITE_LIMIT caps how many decisions a de
 | 24 Dec | A separate Claude agent wrote a tenth exam from the client's request. Claude Code sat it and the sealed exam 5b once each on the frozen build, and checked the sums against a second calculator on 12,000 random claims. | Both first scores were recorded before anyone opened the answers. Three faults found on the way were then fixed and are listed in [EVIDENCE.md](EVIDENCE.md#the-rules-for-2027). |
 | 24–25 Dec | Claude Code sent 16 invented claims to the live desk and walked through it in a browser as a reviewer. | One claim was overpaid because a pharmacy charge stood on two papers. The fix has a test and was checked again on the live desk. |
 | 25 Dec | A new Claude agent wrote an eleventh exam from the brief and the policies alone. Claude Code sat it on build `883a814`, which was live then. | The first score is [recorded as it was](EVIDENCE.md#exam-11-on-build-883a814). |
+| 26 Dec | Claude Code added RapidOCR as an independent second page reader and removed the rereading, voting and digit repair that it replaces. | The readers were compared on every organizer page, clean and blurred, before the change. Each confirmed fault got a test that failed on the live build first. |
 
 No pre-window application repository or third-party submission was imported. Public libraries are dependencies. No human co-author or automated submission.

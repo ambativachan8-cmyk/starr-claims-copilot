@@ -189,13 +189,12 @@ def test_the_reading_that_adds_up_beats_the_one_with_more_rows(monkeypatch):
     good = "TAX INVOICE\nInvoice No: G1\nDescription Amount\nNursing 800.00\n"
     good += "Medicines 2,310.00\nBiometry 1,900.00\nInvoice total 5,010.00"
     bad = good.replace("2,310.00", "310.00").replace("Invoice total", "GST 110.00\nInvoice total")
-    seen = iter([bad, good] + [bad] * 6)
 
-    def page(image, erase=True):
-        lines = enumerate(next(seen).splitlines())
-        return [dict(text=t, y=i * 30, h=20, cells=[]) for i, t in lines], b""
+    def rows(text):
+        return [dict(text=t, y=i * 30, h=20, cells=[]) for i, t in enumerate(text.splitlines())]
 
-    monkeypatch.setattr(pages, "read_page", page)
+    monkeypatch.setattr(readings, "read_page", lambda image: (rows(bad), b""))
+    monkeypatch.setattr(readings, "read_again", lambda jpeg: rows(good))
     doc, _ = readings.read_document(np.full((40, 40), 255, np.uint8), 0)
     assert [line["amount"] for line in doc["lines"]] == [800, 2310, 1900]
 
@@ -263,12 +262,10 @@ def test_a_label_in_two_languages_keeps_the_hindi_half_out_of_the_value():
     assert found["patient_name"]["value"] == "Kishor Bhalerao" and found["age"]["value"] == "44"
 
 
-@pytest.mark.parametrize("sure, flags", [(94, ["name_age_mismatch"]), (60, [])])
-def test_a_clear_name_counts_even_when_the_rest_of_its_row_is_smudged(sure, flags):
+@pytest.mark.parametrize("alone, flags", [(False, ["name_age_mismatch"]), (True, [])])
+def test_a_name_accuses_only_when_both_readers_saw_it(alone, flags):
     docs = documents("FINAL BILL Bill No: H3\nPatient: Kishor Bhalerao\nTotal 900.00", SUMMARY)
-    row = docs[0]["rows"][1]
-    row["confidence"] = 57
-    row["sure"] = [("Wl", 9), ("Patient:", 90), ("Kishor", sure), ("Bhalerao", 95)]
+    docs[0]["observations"]["patient_name"].update(alone=alone, other="Kishor Bhale")
     assert combine(docs, MEMBER, {})["flags"] == flags
 
 
@@ -279,35 +276,6 @@ def test_a_room_rate_printed_as_days_times_rent(times):
     assert doc["lines"][0]["label"] == "Single A/C room"
 
 
-def test_a_title_is_not_half_of_a_clear_name():
-    docs = documents("FINAL BILL Bill No: H4\nPatient: Mrs. Example Gs\nTotal 900.00", SUMMARY)
-    row = docs[0]["rows"][1]
-    row["confidence"] = 57
-    row["sure"] = [("Patient:", 90), ("Mrs.", 93), ("Example", 95), ("Gs", 0)]
-    assert combine(docs, MEMBER, {})["flags"] == []
-
-
 def test_a_table_heading_beside_a_side_panel_is_not_the_patient():
     found = read("LEDGER BILL Bill No: L9\nPatient Name Service rendered Debit (Rs) Running bal.")
     assert "patient_name" not in found["observations"]
-
-
-def test_a_misread_digit_is_repaired_from_the_same_row_and_a_forged_total_is_not():
-    bill = """TAX INVOICE
-Invoice No: G7
-Description Qty Gross Disc GST Net
-Nursing 3 2,700.00 - Nil - 2,700.00
-Medicines 1 4,100.00 - 5% 205.00 4,305.00
-Platelet concentrate 1 7,925.00 - Nil - 1,925.00
-GST 205.00
-Invoice total 14,930.00"""
-    doc = read(bill)
-    readings.repair_digit(doc)
-    assert [line["amount"] for line in doc["lines"]] == [2700, 4305, 7925]
-    # No figure on any row explains 19,930. For 14,725 the medicines before tax would, but
-    # 4,100 is not a misread 4,305. Both differences stay visible.
-    for total in ("19,930", "14,725"):
-        forged = read(bill.replace("1,925.00", "7,925.00").replace("14,930", total))
-        before = [line["amount"] for line in forged["lines"]]
-        readings.repair_digit(forged)
-        assert [line["amount"] for line in forged["lines"]] == before and extract.mismatch(forged)

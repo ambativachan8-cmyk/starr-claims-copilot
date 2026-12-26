@@ -31,7 +31,8 @@ def read_safely(page):
     """One page that breaks the reader must not cost the officer the whole claim."""
     index, gray = page
     try:
-        return *read_document(gray, index), True
+        doc, jpeg = read_document(gray, index)
+        return doc, jpeg, not doc.pop("unread", False)
     except (OSError, ValueError, cv2.error, subprocess.SubprocessError):
         blank = dict(kind="other", page=index, rows=[], observations={}, lines=[])
         return blank | dict(issues=[]), cv2.imencode(".jpg", gray)[1].tobytes(), False

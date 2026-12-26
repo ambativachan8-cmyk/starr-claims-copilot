@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import aliased
 
 from app import config
-from app.combine import lookalike
+from app.combine import STAY_KEY, lookalike, same_stay
 from app.core import Core, CoreFault
 from app.database import SessionFactory
 from app.extract import normalize
@@ -21,7 +21,7 @@ from app.files import download
 from app.jobs import log
 from app.models import EvalJob, Hospital
 from app.pipeline import analyze
-from app.rules import CLAIM_TYPES, rupees
+from app.rules import CLAIM_TYPES, RESOLVE, rupees
 
 core = Core()
 logger = logging.getLogger("worker")
@@ -155,23 +155,31 @@ def flag_copies(session, job, invoices, paid=False):
             EvalJob.action.is_(None),
         )
     ):
-        if ours & {lookalike(key) for key in copy.bills}:
+        if shared := ours & {lookalike(key) for key in copy.bills}:
             reason = "an officer has paid" if paid else "was received first but read later"
-            mark_copy(session, copy, job.claim_id, reason)
+            mark_copy(session, copy, job.claim_id, reason, shared)
 
 
-def mark_copy(session, copy, owner, reason):
+def mark_copy(session, copy, owner, reason, shared):
     flags = copy.result["fraud_flags"]
     if "duplicate_bill" in flags:
+        return
+    why = f"{CLAIM_TYPES[copy.result.get('claim_type', 'inpatient')]}. {RESOLVE}"
+    if all(key.startswith(lookalike(STAY_KEY)) for key in shared):
+        # Another bill number may be a corrected bill, so this is a question and no accusation.
+        question = same_stay(owner)
+        if question not in copy.trace["issues"] and copy.result["decision"] != "reject":
+            copy.result = copy.result | dict(decision="query")
+            copy.trace = copy.trace | dict(issues=[*copy.trace["issues"], question], why=why)
+            log(session, copy, question)
         return
     flags = sorted([*flags, "duplicate_bill"])
     copy.result = copy.result | dict(decision="query", fraud_flags=flags)
     note = f"Invoice already claimed under {owner}"
-    kind = CLAIM_TYPES[copy.result.get("claim_type", "inpatient")]
     copy.trace = copy.trace | dict(
         notes=[*copy.trace["notes"], note],
         needed=sorted({*copy.trace["needed"], "7.4"}),
-        why=f"{kind}. Resolve the points below before paying",
+        why=why,
     )
     log(session, copy, f"{note}, which {reason}")
 
@@ -298,7 +306,7 @@ def process_job(job):
         # An officer may have paid a copy while we were reading.
         for key, owner in earlier_invoices(session, current).items():
             if key not in prior and lookalike(key) in map(lookalike, bills):
-                mark_copy(session, current, owner, "an officer has paid")
+                mark_copy(session, current, owner, "an officer has paid", {lookalike(key)})
 
 
 def run_one_job():

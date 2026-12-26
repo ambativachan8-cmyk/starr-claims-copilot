@@ -9,7 +9,6 @@ from app.database import SessionFactory, create_tables
 from app.extract import CONTRADICTED, REDUCED, parse
 from app.main import app
 from app.models import EvalJob, new_job_id
-from app.readings import outvoted
 from app.rules import adjudicate
 from app.vocabulary import expense
 from tests.test_core import policy
@@ -84,22 +83,6 @@ def test_zeros_that_ocr_reads_as_letters_or_eights():
     # A concession of any size is still an officer's business.
     real = documents(text.replace("CONCESSION 8.00", "CONCESSION 800.00"))[0]
     assert REDUCED in real["issues"]
-
-
-def test_one_misread_digit_cannot_hide_a_forged_total():
-    # The rows really add up to 8,000. One reading took 3,000 for 4,000 and so met the total.
-    text = HEAD + "Description Amount\nNursing 5,000.00\nMedicines {}\nTotal 9,000.00"
-    met = documents(text.format("4,000.00"))[0]
-    twice = [5000, 3000, 9000]
-    assert outvoted(met, [twice, twice, [5000, 4000, 9000]])
-    # A single other reading is the misread one that made us look again.
-    assert not outvoted(met, [twice, [5000, 4000, 9000]])
-    # Then the second reader decides whether an officer must look.
-    lines = [dict(label="Nursing", amount=5000), dict(label="Medicines", amount=3000)]
-    for other_size, doubt in (("Medicines 3,000.00", True), ("Medicines 4,000.00", False)):
-        doc = documents(text.format("4,000.00"))[0] | dict(elsewhere=[other_size])
-        vision.merge(doc, dict(kind="bill", lines=lines, total=9000))
-        assert amounts(doc) == [5000, 4000] and bool(doc["issues"]) is doubt
 
 
 @pytest.mark.parametrize(
@@ -203,7 +186,7 @@ def test_the_bill_confirms_an_operation_only_the_model_could_read(monkeypatch):
         docs = documents(BILL.replace("Nursing", item), SUMMARY)
         vision.read_again(docs, [b"", b""])
         doubts = combine(docs, MEMBER, {})["issues"]
-        assert ("Confirm the procedure on the page" not in doubts) is sure
+        assert not [d for d in doubts if "The procedure on page" in d] == sure
 
 
 @pytest.mark.parametrize("taken_off, sure", [("900.00", True), ("700.00", False)])

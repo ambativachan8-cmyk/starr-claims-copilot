@@ -11,6 +11,7 @@ from dateutil.relativedelta import relativedelta
 
 from app.cover import without_denials
 from app.extract import (
+    IMPOSSIBLE,
     PAISE,
     UNREADABLE,
     adds_up_exactly,
@@ -18,7 +19,7 @@ from app.extract import (
     mismatch,
     normalize,
 )
-from app.readings import amounts, confidence, name_confidence
+from app.readings import amounts, lookalike, unclear
 from app.rulebook import rules_on
 from app.vocabulary import (
     DAY_CARE,
@@ -29,6 +30,11 @@ from app.vocabulary import (
     expense,
 )
 
+# How the questions about money begin. The desk then says that the amount is not confirmed.
+AMOUNT, TOTAL = "The bill amount", "The bill total"
+STAY = ("admission_date", "discharge_date")
+# Kept beside the bill numbers of a claim: its policy and day of admission.
+STAY_KEY = "stay "
 NO_OPERATION = r"\W*(?:medical|conservative) (?:management|treatment|care)\W*"
 # The title of a running bill, not "Less: already paid against interim bill INT/2290".
 INTERIM = (
@@ -39,11 +45,6 @@ INCLUDES_INTERIM = (
     r"includ\w+ (?:all )?(?:the )?(?:amounts?|charges|items)\b.{0,30}\b(?:interim|running) bill"
 )
 NO_SUCH_DAY = r"\b(?:3[01][-/. ]+feb|31[-/. ]+(?:apr|jun|sep|nov))[a-z]*[-/., ]+20\d\d"
-
-
-def lookalike(serial):
-    """A bill number with the letters and digits that a scan confuses made equal."""
-    return serial.translate(str.maketrans("oilsbzgq", "01158269"))
 
 
 def same_serial(first, second):
@@ -158,8 +159,6 @@ def drop_summary(docs):
             if serial := head["observations"].get("bill_number"):
                 for doc in rest:
                     doc["observations"].setdefault("bill_number", serial)
-            for doc in rest:
-                doc["proven"] = True  # page 1 confirms the sum, so no amount is in doubt
 
 
 def join_bills(docs):
@@ -170,8 +169,9 @@ def join_bills(docs):
             continue
         serial = normalize(doc["observations"].get("bill_number", {}).get("value", ""))
         if serial.isdigit():
-            # Bare serial numbers repeat across hospitals. Scope them to the letterhead.
-            serial = normalize(doc["rows"][0]["text"]) + serial
+            # Bare serial numbers repeat across hospitals. Scope them to the letterhead, which may
+            # stand below a line such as "DUPLICATE COPY".
+            serial = normalize(hospital_name([doc]) or doc["rows"][0]["text"]) + serial
         unfinished = [
             key
             for key, bill in bills.items()
@@ -180,6 +180,8 @@ def join_bills(docs):
         if serial not in bills and doc.get("part", 1) > 1 and len(unfinished) == 1:
             # "Sheet 2 of 2" belongs to the only unfinished bill, whatever its number says.
             serial = unfinished[0]
+        if (doc["observations"].get("bill_number") or {}).get("alone"):
+            issues.append(unclear("The bill number", doc["observations"]["bill_number"]))
         if not serial:
             issues.append("Verify bill number")
             serial = doc.get("digest", str(doc["page"]))
@@ -244,20 +246,41 @@ def join_bills(docs):
     return bills, issues
 
 
+def spelling(word):
+    """Common ways to write one Indian name in English: Sunitha, Laxmi, Deepak, Chowdhury."""
+    word = re.sub(r"ksh|x", "ks", re.sub(r"[^a-z]", "", word.casefold()))
+    word = word.replace("ee", "i").replace("oo", "u").replace("w", "v")
+    word = re.sub(r"(?<=[bcdgkpt])h|(?<=ks)h", "", word)
+    word = re.sub(r"(?<=a)[uv]h?(?=a)", "v", word)  # Chauhan, Chavhan and Chavan.
+    word = word.replace("rn", "m")
+    # OCR cannot tell a capital I from a small l, as in Iyer, or "rn" from "m", as in Kulkarni.
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"^l", "i", word))
+
+
 def same_person(name, registered):
-    """Every registered name part must appear, allowing initials and small misreadings."""
-    if SequenceMatcher(None, normalize(name), normalize(registered)).ratio() >= 0.9:
+    """Every registered name part must appear, allowing initials and other spellings. Two readers
+    saw the same letters, so "Anita" on the page is not a misread Sunita."""
+    if lookalike(normalize(name)) == lookalike(normalize(registered)):
         return True
     parts = name.casefold().replace(".", " ").split()
-    return all(
-        any(
-            SequenceMatcher(None, part, wanted).ratio() >= 0.6
+    for wanted in registered.casefold().replace(".", " ").split():
+        same = [
+            part
+            for part in parts
+            if spelling(part) == spelling(wanted)
             # "K" and "Kr." both stand for Kumar.
             or (len(part) < 4 and re.match(".*".join(map(re.escape, part)), wanted))
-            for part in parts
-        )
-        for wanted in registered.casefold().split()
-    )
+        ]
+        if not same:
+            return False
+        parts.remove(same[0])
+    return True
+
+
+def one_letter_off(name, registered):
+    first, second = normalize(name), normalize(registered)
+    wrong = sum(a != b for a, b in zip(first, second))
+    return len(first) == len(second) and wrong == 1
 
 
 def other_policy(doc, expected):
@@ -269,37 +292,20 @@ def other_policy(doc, expected):
         re.sub(r"\d", "9", re.sub(r"[a-z]", "A", normalize(v)))
         for v in (item["value"], expected)
     ]
-    return shape[0] == shape[1] or confidence(doc, "policy") >= 80
-
-
-def misread_age(doc, real):
-    """A smudged or handwritten 4 for a 1. The digits that pens confuse are 1, 4 and 7, 3 and
-    8, and 5 and 6."""
-    age, real = doc["observations"]["age"]["value"], str(real)
-    wrong = [{a, b} for a, b in zip(age, real) if a != b]
-    alike = len(wrong) == 1 and any(wrong[0] <= set(pen) for pen in ("147", "38", "56"))
-    return len(age) == len(real) and alike and confidence(doc, "age") < 90
+    return shape[0] == shape[1] or not item.get("alone")
 
 
 def check_identity(docs, member, admission):
-    """Compare every page with the core record. Return a flag, notes on weak evidence and
-    questions for an officer."""
-    mismatched, notes, issues = False, [], []
-    aged = [
-        doc
-        for doc in docs
-        if "age" in doc["observations"] and not doc["observations"]["age"].get("unseen")
-    ]
-    ages = [int(doc["observations"]["age"]["value"]) for doc in aged]
+    """Compare every page with the core record. Return a flag and questions for an officer."""
+    mismatched, issues = False, []
+    aged = [doc["observations"]["age"] for doc in docs if "age" in doc["observations"]]
+    ages = [int(item["value"]) for item in aged if not item.get("alone")]
     if member and admission:
         born = date.fromisoformat(member["DateOfBirth"])
         real = relativedelta(date.fromisoformat(admission), born).years
-        if real in ages:
-            # Another page prints the right age, so a likely slip of the pen accuses nobody.
-            for doc in [doc for doc in aged if misread_age(doc, real)]:
-                ages.remove(int(doc["observations"]["age"]["value"]))
-                issues.append("Confirm the age on the page")
-                notes.append(f"Page {doc['page'] + 1}: the age may be a misread {real}")
+        for item in aged:
+            if item.get("alone") and abs(int(item["value"]) - real) > 1:
+                issues.append(unclear("The age", item))
         ages.append(real)
         # "173" or "1" for 73 is a damaged number, not another person.
         real = str(ages[-1])
@@ -313,15 +319,21 @@ def check_identity(docs, member, admission):
         if "patient_name" in doc["observations"]
     ]
     if not names:
-        return mismatched, notes, issues
+        return mismatched, issues
     reference = member["MemberName"] if member else names[0][1]["value"]
     for doc, item in names:
         if same_person(item["value"], reference):
             continue
-        if name_confidence(doc) < 85:
+        if item.get("alone"):
+            if same_person(item["other"], reference):
+                continue  # One reader and the core's record give the same name.
             # "ACE SEY" on a smudged page is our failure to read, not another person.
-            doc["identity_note"] = "Unclear name, compare it with the ID"
-            notes.append(f"Page {doc['page'] + 1}: {doc['identity_note'].lower()}")
+            issues.append(unclear("The patient name", item))
+        elif one_letter_off(item["value"], reference) and any(
+            same_person(other["value"], reference) for _, other in names if not other.get("alone")
+        ):
+            # "Calitha" on one page among pages of Lalitha is more likely a pen than a person.
+            issues.append(f"Page {doc['page'] + 1} names {item['value']}. Check who that is")
         else:
             mismatched = True
     for doc in docs:
@@ -329,10 +341,10 @@ def check_identity(docs, member, admission):
         born = item.get("value")
         # A birth date after admission is a misread label, not another person.
         if member and born and (not admission or born < admission):
-            if item.get("unseen"):
+            if item.get("alone"):
                 continue
             mismatched |= born != member["DateOfBirth"]
-    return mismatched, notes, issues
+    return mismatched, issues
 
 
 def story(doc):
@@ -346,13 +358,16 @@ def story(doc):
 
 
 def says_day_care(doc):
-    """Whether this discharge summary calls the treatment day care. "Not a day care case" does
-    not count."""
+    """Whether this discharge summary calls the treatment day care, for both readers. "Not a day
+    care case" does not count."""
     if doc["kind"] != "discharge":
         return False
     read = [str(item["value"]) for item in doc["observations"].values()]
-    text = " · ".join([row["text"] for row in doc["rows"]] + read)
-    return bool(re.search(DAY_CARE, re.sub(NOT_DAY_CARE, " ", text, flags=re.I), re.I))
+    texts = [[row["text"] for row in doc["rows"]] + read]
+    if "elsewhere" in doc:
+        texts.append(doc["elsewhere"])
+    texts = [re.sub(NOT_DAY_CARE, " ", " · ".join(text), flags=re.I) for text in texts]
+    return all(re.search(DAY_CARE, text, re.I) for text in texts)
 
 
 def hospital_name(docs):
@@ -384,9 +399,16 @@ def same_illness(first, second):
     return bool(words(short)) and words(short) <= words(without_denials(long))
 
 
-def only_model(*items):
-    """A model can invent a date or an age. It may raise a question, never an accusation."""
-    return any(item.get("unseen") for item in items)
+def same_stay(owner):
+    return (
+        f"This stay was already claimed under {owner} with another bill number. "
+        "Check that nothing is paid twice"
+    )
+
+
+def one_reader(*items):
+    """What a single reader saw may raise a question, never an accusation."""
+    return any(item.get("alone") for item in items)
 
 
 def combine(docs, member, prior_bills):
@@ -399,13 +421,21 @@ def combine(docs, member, prior_bills):
     claimed = {lookalike(key): key for key in prior_bills}
     for key, bill in bills.items():
         issues.extend(bill["issues"])
+        for page in sorted({line["page"] for line in bill["lines"] if line.get("alone")}):
+            lines = [line for line in bill["lines"] if line.get("alone") and line["page"] == page]
+            names = ", ".join(dict.fromkeys(line["label"] or "one row" for line in lines))
+            issues.append(unclear(f"{AMOUNT} for {names}", lines[0]))
+        if (bill["total"] or {}).get("alone"):
+            issues.append(unclear(TOTAL, bill["total"]))
         if first := claimed.get(lookalike(key)):
             flags.add("duplicate_bill")
             notes.append(f"Invoice already claimed under {prior_bills[first]}")
         if bill.get("contained"):
             continue
         if not bill["total"] or bill["total"].get("carried") or not bill["lines"]:
-            issues.append("Incomplete invoice")
+            # Without its total nothing proves that we have every row.
+            where = f"The bill total was not found from page {bill['first'] + 1} on"
+            issues.append(f"{where}. Ask for the page that prints it")
         elif mismatch(bill):
             # Failing to read a row is our problem. It must not become an accusation.
             if "Unreadable bill row" in bill["issues"]:
@@ -421,6 +451,9 @@ def combine(docs, member, prior_bills):
         issues.extend(i for i in doc["issues"] if doc["kind"] != "bill")
         for key, item in doc["observations"].items():
             observations.setdefault(key, []).append(item)
+    for key, items in observations.items():
+        # What both readers read alike on one page outranks what one of them read on another.
+        observations[key] = [item for item in items if not item.get("alone")] or items
     chosen = {}
     if member:
         # Prefer pages that name the insured. Another name still raises its own flag.
@@ -437,16 +470,11 @@ def combine(docs, member, prior_bills):
             not same_illness(chosen[key]["value"], other) for other in others
         ):
             issues.append("Conflicting " + key)
-        if key in (
-            "admission_date",
-            "discharge_date",
-            "diagnosis",
-            "procedure",
-        ) and all(i.get("unseen") for i in items if normalize(i["value"]) == winner):
+        if key in ("patient_name", *STAY, "diagnosis", "procedure") and chosen[key].get("alone"):
             if key == "procedure" and re.fullmatch(NO_OPERATION, chosen[key]["value"], re.I):
                 continue  # No clause turns on it.
-            # Only the vision model could read it, for example in handwriting.
-            issues.append(f"Confirm the {key.replace('_', ' ')} on the page")
+            # One reader or the vision model saw it, for example in handwriting. Nobody else did.
+            issues.append(unclear(f"The {key.replace('_', ' ')}", chosen[key]))
     fields = {
         key: chosen.get(key, {}).get("value")
         for key in ("patient_name", "admission_date", "discharge_date", "diagnosis")
@@ -459,7 +487,7 @@ def combine(docs, member, prior_bills):
 
     admission = fields["admission_date"]
     never = no_such_day(docs)
-    if never or "Invalid calendar date" in issues:
+    if never or IMPOSSIBLE in issues:
         flags.add("impossible_dates")
     if never and admission and not fields["discharge_date"]:
         repair_discharge(fields, chosen, notes, [], never, bills, "a day that does not exist")
@@ -467,8 +495,8 @@ def combine(docs, member, prior_bills):
     if admission and discharges:
         possible = [i for i in discharges if i["value"] >= admission]
         impossible = [i for i in discharges if i["value"] < admission]
-        if impossible and only_model(chosen["admission_date"], *impossible):
-            issues.append("Confirm the dates, which only the model could read")
+        if impossible and one_reader(chosen["admission_date"], *impossible):
+            issues.append("Confirm the dates, which only one reader saw")
             if possible:
                 chosen["discharge_date"] = possible[0]
                 fields["discharge_date"] = possible[0]["value"]
@@ -478,10 +506,12 @@ def combine(docs, member, prior_bills):
         elif len({i["value"] for i in possible}) > 1:
             issues.append("Conflicting discharge_date")
     if not all(fields.values()):
-        issues.append("Missing clinical or billing evidence")
+        lost = [name.replace("_", " ") for name, value in fields.items() if not value]
+        issues.append(f"Could not find the {', '.join(lost)}. Ask for the page that prints it")
     if admission and fields["discharge_date"] == admission and not rules_on(admission).day_care:
         issues.append("Verify day care eligibility under 1.1")
 
+    bill_keys = list(bills)
     if member:
         if fields["patient_name"] and same_person(
             fields["patient_name"], member["MemberName"]
@@ -494,13 +524,19 @@ def combine(docs, member, prior_bills):
         if admission and admission < max(
             member["DateOfBirth"], member["FirstPolicyStartDate"]
         ):
-            if only_model(chosen["admission_date"]):
-                issues.append("Confirm the dates, which only the model could read")
+            if one_reader(chosen["admission_date"]):
+                issues.append("Confirm the dates, which only one reader saw")
             else:
                 flags.add("impossible_dates")
+        if admission:
+            # A new bill number on the same stay may be a corrected bill or a second payment.
+            stay = f"{STAY_KEY}{normalize(member['PolicyNumber'])} {admission}"
+            bill_keys.append(stay)
+            if stay in prior_bills and "duplicate_bill" not in flags:
+                issues.append(same_stay(prior_bills[stay]))
     else:
         issues.append("Core membership unavailable")
-    mismatched, identity_notes, doubts = check_identity(docs, member, admission)
+    mismatched, doubts = check_identity(docs, member, admission)
     issues += doubts
     if mismatched:
         flags.add("name_age_mismatch")
@@ -516,12 +552,12 @@ def combine(docs, member, prior_bills):
         says_day_care=any(map(says_day_care, docs)),
         times=[time for doc in docs for time in doc.get("times", [])],
         hospital=hospital_name(docs),
-        bill_keys=list(bills),
+        bill_keys=bill_keys,
         lines=lines,
         rooms=[bill["room"] for bill in bills.values() if bill["room"]],
         flags=sorted(flags),
         issues=list(dict.fromkeys(issues)),
-        notes=notes + identity_notes,
+        notes=notes,
     )
 
 

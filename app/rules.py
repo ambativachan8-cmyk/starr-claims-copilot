@@ -26,6 +26,7 @@ from app.vocabulary import (
 MINOR_EXCLUSIONS = F(5, 100)
 LIMITS = {"4.3": "cataract cap", "1.3": "sum insured", "6.1": "co-pay", "2027.2": "co-pay"}
 CLAIM_TYPES = dict(inpatient="Inpatient claim", daycare="Day-care claim")
+RESOLVE = "Resolve the points below before paying"
 # A hernia repair in a patient who also has a cataract is not a cataract claim.
 EYE_SURGERY = rf"{CATARACT}|\biol\b|\blens\b|\beyes?\b|ocular"
 
@@ -241,7 +242,7 @@ def share_out(lines, steps, subtotal, payable):
 def decide(amount, lines, steps, billed, doubtful, denied, room_cut):
     """The decision and one sentence that explains it."""
     if doubtful:
-        return "query", "Resolve the points below before paying"
+        return "query", RESOLVE
     if not amount:
         return "reject", lines[0]["reason"] if denied else "Nothing is payable"
     incidentals = sum((F(str(l["amount"])) for l in lines if l["codes"] == ["5.1"]), F(0))

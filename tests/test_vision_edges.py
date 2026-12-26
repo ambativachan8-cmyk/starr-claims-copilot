@@ -11,7 +11,6 @@ from tests.test_reader_edges import FIRST, SECOND
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 from tests.test_vision import LINES, TRANSCRIPT
 
-CONFIRM = "Confirm the bill amounts, which OCR could not fully read"
 
 
 def merged(text, **answer):
@@ -33,21 +32,22 @@ def test_each_page_of_a_split_bill_is_checked_against_its_own_subtotal():
     assert data["fields"]["total_billed"] == 29500
 
 
-@pytest.mark.parametrize("said, unseen", [("2026-06-15", None), ("2026-06-16", True)])
+@pytest.mark.parametrize("said, unseen", [("2026-06-15", False), ("2026-06-16", True)])
 def test_a_date_the_scan_shows_anywhere_was_seen_twice(said, unseen):
     # "Adm" is no label we know, so only the model can say what this date is.
     text = BILL.replace("Admitted: 2026-06-15", "Adm. dt 15/06/2026")
     doc = merged(text, admission_date=said)
     assert doc["observations"]["admission_date"]["value"] == said
-    assert doc["observations"]["admission_date"].get("unseen") == unseen
+    assert doc["observations"]["admission_date"].get("alone") == unseen
 
 
-def test_a_clear_value_stands_and_a_smudged_one_may_be_replaced():
-    for sure, kept in ((80, "2026-06-15"), (79, "2026-06-10")):
+def test_a_value_two_readers_saw_stands_and_any_other_may_be_replaced():
+    for alone, kept in ((False, "2026-06-15"), (True, "2026-06-10")):
         doc = documents(BILL)[0]
-        doc["rows"][4]["confidence"] = sure
+        doc["observations"]["admission_date"]["alone"] = alone
         vision.merge(doc, dict(kind="bill", admission_date="2026-06-10"))
         assert doc["observations"]["admission_date"]["value"] == kept
+        assert doc["observations"]["admission_date"]["alone"] == alone
 
 
 BROKEN = BILL.replace("Room: Single @ Rs 10,000/day x 2\n", "").replace("Pharmacy 5", "5")
@@ -65,18 +65,18 @@ def test_a_room_rate_needs_its_days_to_make_the_printed_rent(rate, quantity, roo
     assert ((found.get("rate"), found.get("days")) == room) if room else "rate" not in found
 
 
-@pytest.mark.parametrize("printed, asks", [("509.00", False), ("510.00", True)])
-def test_a_smudged_last_digit_is_common_and_a_bigger_gap_is_a_question(printed, asks):
-    doc = merged(BROKEN.replace("Gloves 500.00", f"Gloves {printed}"))
-    assert doc["lines"][-1]["amount"] == 500
-    assert (CONFIRM in doc["issues"]) == asks
+@pytest.mark.parametrize("other, alone", [("Gloves 500.00", False), ("Gloves 509.00", True)])
+def test_an_amount_the_model_saw_needs_one_of_the_two_readers(other, alone):
+    doc = documents(BROKEN.replace("Gloves 500.00", "Gloves 509.00"))[0] | dict(elsewhere=[other])
+    vision.merge(doc, deepcopy(TRANSCRIPT))
+    assert doc["lines"][-1]["amount"] == 500 and doc["lines"][-1]["alone"] == alone
 
 
 def test_a_total_that_only_the_model_saw_is_for_an_officer():
     doc = merged(BROKEN.replace("TOTAL 29,500.00", "TOTAL"))
-    assert doc["total"]["amount"] == 29500 and CONFIRM in doc["issues"]
-    # A smudged total that both readers saw needs nobody.
-    assert CONFIRM not in merged(BROKEN)["issues"]
+    assert doc["total"]["amount"] == 29500 and doc["total"]["alone"]
+    # A total that a page reader saw as well needs nobody.
+    assert not merged(BROKEN)["total"]["alone"]
 
 
 @pytest.mark.parametrize("spoil", [dict(label=""), dict(amount=None), dict(amount="none")])

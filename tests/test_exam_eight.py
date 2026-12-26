@@ -81,9 +81,9 @@ def test_a_day_no_calendar_has_is_flagged_when_it_is_printed_twice():
 )
 def test_only_a_procedure_that_can_change_the_answer_needs_confirming(procedure, asked):
     docs = documents(FINAL, SUMMARY.replace("61", "56"))
-    docs[1]["observations"]["procedure"] = dict(value=procedure, page=1, row=0, unseen=True)
+    docs[1]["observations"]["procedure"] = dict(value=procedure, page=1, row=0, alone=True)
     issues = combine(docs, PATIENT, {})["issues"]
-    assert ("Confirm the procedure on the page" in issues) == asked
+    assert any("The procedure on page 2" in issue for issue in issues) == asked
 
 
 @pytest.mark.parametrize("day, conflict", [("2026-06-16", False), ("2026-06-19", True)])

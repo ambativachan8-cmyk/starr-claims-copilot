@@ -40,11 +40,14 @@ DATE = (
     r"|\d{1,2}[-/][a-z]{3}[-/]\d{2}(?![\d/.-])"
     r"|\d{1,2}-\d{1,2}-\d{2}(?![\d/.-])|\d{1,2}/\d{1,2}/\d{2}(?![\d/.-])"
 )
-# "6:20 pm", "6.20 p.m.", "18:20" or "18:20:00 hrs", with nothing unread behind it.
+# "6:20 pm", "6.20 p.m.", "9 PM", "18:20", "1820 hrs" or "18:20:00 hrs", with nothing unread
+# behind it but a weekday.
 CLOCK = (
-    r"(\d{1,2})([:.])(\d\d)(?::\d\d)?\s*(?:([ap])\.?\s?m\b\.?|(hrs?|hours?)\b\.?)?(?!\s*[\w:])"
+    r"(\d\d(?=\d\d\b)|\d{1,2}(?!\d))(?:([:.]?)(\d\d)(?::\d\d)?|(?=\s*[ap]\.?\s?m\b))"
+    r"\s*(?:([ap])\.?\s?m\b\.?|(hrs?|hours?)\b\.?)?(?:\W*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b)?"
+    r"(?!\s*[\w:])"
 )
-AFTER_DATE = re.compile(rf"(?:{DATE})[T\s,|@(-]*(?:(?:at|time)\b[\s:.-]*)?{CLOCK}", re.I)
+AFTER_DATE = re.compile(rf"(?:{DATE})[T\s,|@(/-]*(?:(?:at|time)\b[\s:.-]*)?{CLOCK}", re.I)
 # "Admission time: 18:20" or "Time of discharge 1:40 pm"
 OWN_LABEL = re.compile(
     rf"\b(?:time of (admission|discharge)|(admission|discharge) time)[\s:.|-]*{CLOCK}", re.I
@@ -104,8 +107,8 @@ TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:[a-d](?:\s*[+&]\s*[a-d])+\W*)?(?:rs\.?|inr|
 TAX_ROW = r"\W*(?:[csi]?gst|[o0]st|tax)\b"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
-REPAIRED = "Confirm the amount corrected to make the bill add up"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
+IMPOSSIBLE = "Invalid calendar date"
 PAISE = "Fractional line requires paise review"
 REDUCED = "Check advance or discount on the bill. The amount shown does not subtract it"
 # "Day 3 - Friday, 27-Nov-2026" heads the rows of one day. Its year is no amount.
@@ -174,7 +177,7 @@ def read_clock(match):
     """Minutes since midnight, and what shows which half of the day is meant: "am/pm", "24" for
     a 24-hour clock, or "" when "6:20" could be either. None when it is no usable time."""
     hour, mark, minute, half, hours = match.groups()[-5:]
-    hour, minute = int(hour), int(minute)
+    hour, minute = int(hour), int(minute or 0)
     if hour > 23 or minute > 59 or not (half or hours or mark == ":"):
         return None
     if half:
@@ -194,7 +197,7 @@ def read_times(row, found):
     for field, raw, match in seen:
         if not match or not (clock := read_clock(match)):
             continue
-        digits = f"{match.groups()[-5]}{match.groups()[-4]}{match.groups()[-3]}"
+        digits = "".join(part or "" for part in match.groups()[-5:-2])
         words = [sure for word, sure in row.get("sure", []) if digits in word]
         if min([row.get("confidence", 100), *words]) < 80:
             continue
@@ -252,7 +255,7 @@ def labelled_values(text):
         if twice and index + 1 < len(marks):
             value = re.sub(r"\s\S+\s*/\s*$", "", value)
         if field:
-            yield field, value.strip(" |.:;,_-—~©=")
+            yield field, value.strip(" |.:;,_-—~©=‘’`*")
 
 
 def side_values(row):
@@ -391,13 +394,11 @@ def parse(rows, page):
                 # A clear "31/02/2026" is evidence. "19/Now/2026" and "88/12/2026" are ours.
                 clear = row.get("confidence", 100) >= 80
                 if clear and re.match(r"(?:[0-2]?\d|3[01])[-/.](?:0?\d|1[0-2])\b", raw):
-                    doc["issues"].append("Invalid calendar date")
+                    doc["issues"].append(IMPOSSIBLE)
                 continue
             if value:
                 place = dict(source, row=line[0]) if line else source
                 doc["observations"].setdefault(field, dict(value=value, **place))
-        if row.get("panel"):
-            continue  # "Rate per day Rs. 9,500" beside the table is no charge.
         if kind == "bill" and "total" not in doc:
             in_table = read_bill_row(doc, text, source, in_table)
         elif kind == "bill" and (money := MONEY_ROW.match(text)):
@@ -850,8 +851,12 @@ def mismatch(doc):
     return abs(expected - Decimal(str(doc["total"]["amount"]))) >= 1
 
 
+def figures(text):
+    return [number(found) for found in re.findall(rf"(?<![\d,.]){AMOUNT}", text)]
+
+
 def has_figure(text, amount):
-    return amount in map(number, re.findall(rf"(?<![\d,.]){AMOUNT}", text))
+    return amount in figures(text)
 
 
 def recognised(doc):

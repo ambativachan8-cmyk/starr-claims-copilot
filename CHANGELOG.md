@@ -287,3 +287,18 @@ It scored 27 of 36 decisions and 32 of 36 amounts on first attempt, and 18 of 18
 - Send a claim to an officer, citing clause 1.1, when clearly printed admission and discharge times show less than 24 hours. A printed 19-hour stay had been paid. The amount stays, and nothing is rejected for this. A missing or unclear time changes nothing. Day-care claims under the 2027 rules and cataract surgery are left out.
 - Show "Amount not confirmed" on the desk when a bill was not fully read or does not add up, with the amount read so far below it. The API result is the same.
 - Show the median and the slowest 10% from receipt to final decision on the queue page, with the claims still open and the override rate. A saved query is not a final decision.
+
+## 26 December 2026 · Two independent readers
+
+A digit misread alike in a row and in the total passed the sum check. Now a second reader, RapidOCR, reads every page beside Tesseract, on the same machine.
+
+- Only what both readers read alike may be paid, reject or accuse. Any other amount, name, date or bill number becomes a question that names the field and the page, unless the vision model settles it with one of the two readers.
+- Name a bill total that is not printed, and a page that neither reader can make sense of. Such a page had been passed over.
+- Undo most of the blur of a shaky photo before Tesseract reads it.
+- Remove what this makes unnecessary: rereading at five sizes, votes between those readings, repaired digits and rows, separate reading of corners and side panels, and most uses of the OCR's own confidence.
+- Ask about a patient whose name only resembles the member's. Sunita is not Anita, and Mohan Rao is not Mohan Menon. Spellings of one name still pass.
+- Read "2100 hrs", "9 PM" and a time before a weekday, so those stays under 24 hours are seen too.
+- Do not lift the 2027 room limit for "Day care: N/A" or the letterhead of a day-care centre.
+- Ask an officer when a stay comes again under another bill number.
+- Find a copied bill with a bare number when a line stands above the letterhead.
+- Show the officer's amount and decision at the top of a claim and in the queue once the decision is final.

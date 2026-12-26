@@ -29,14 +29,14 @@ from sqlalchemy.orm import aliased
 
 from app import chat, config
 from app.database import SessionFactory
-from app.extract import CONTRADICTED, REPAIRED, UNREADABLE
+from app.combine import AMOUNT, TOTAL
+from app.extract import CONTRADICTED, UNREADABLE
 from app.files import MAX_BATCH, MAX_FILE
 from app.jobs import enqueue, log
 from app.models import EvalJob, Event, Hospital, new_job_id
 from app.rulebook import RULEBOOKS, rules_on
 from app.rules import CLAIM_TYPES, indian, rupees
 from app.schemas import Decision, Identifier
-from app.vision import CONFIRM_AMOUNTS
 from app.worker import flag_copies, hospital_key, side
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -189,10 +189,7 @@ def turnaround(session, request):
 # What the reader says when it could not read a whole bill, or the bill does not add up.
 AMOUNT_DOUBTS = {
     UNREADABLE,
-    REPAIRED,
     CONTRADICTED,
-    CONFIRM_AMOUNTS,
-    "Incomplete invoice",
     "Bill rows could not all be read, so check the total",
     "A later total on the bill is higher",
     "Unmapped item: ",  # a row whose name could not be read at all
@@ -207,7 +204,10 @@ def amount_confirmed(job):
         job.result["fields"].get("total_billed")
         and "total_mismatch" not in job.result["fraud_flags"]
         and not AMOUNT_DOUBTS & set(job.trace["issues"])
-        and not any(issue.endswith("could not be read") for issue in job.trace["issues"])
+        and not any(
+            issue.endswith("could not be read") or issue.startswith((AMOUNT, TOTAL))
+            for issue in job.trace["issues"]
+        )
     )
 
 
@@ -226,6 +226,7 @@ def queue(request: Request):
         "queue.html",
         dict(
             jobs=jobs,
+            decided=decided,
             evaluator=is_evaluator(request),
             refresh=any(j.status in ("queued", "processing") for j in jobs),
             speed=speed,
@@ -429,6 +430,7 @@ def detail(request, key, question=""):
             reply=reply_to(job, question) if question and job.trace else None,
             follow_up=open_query(job),
             confirmed=amount_confirmed(job),
+            final=job.action if decided(job.action) else None,
             set_network=may_set_network(job),
             outside=rules_for(job).outside,
             # Read by an older build, so its proposal does not know the rules of its date.

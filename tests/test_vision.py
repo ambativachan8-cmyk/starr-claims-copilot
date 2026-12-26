@@ -8,6 +8,7 @@ import pytest
 
 from app import clauses, config, pipeline, vision
 from app.combine import combine
+from app.readings import unclear
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 LINES = [
@@ -104,37 +105,37 @@ def test_a_room_rate_that_is_not_printed_is_not_used():
     assert second(BROKEN, HALF_RATE)["rooms"][0]["rate"] == 10000
 
 
-def test_one_digit_ocr_misread_is_corrected_without_an_officer():
+def test_a_misread_digit_needs_a_second_reader_or_an_officer():
     misread = BROKEN.replace("Pharmacy 5,000", "Pharmacy 5,008")
-    found = second(misread, TRANSCRIPT)
-    assert found["issues"] == [] and found["fields"]["total_billed"] == 29500
+    for other, asked in (("Pharmacy 5,000.00", False), ("Pharmacy 5,008.00", True)):
+        docs = documents(misread, SUMMARY)
+        docs[0]["elsewhere"] = [other]
+        vision.merge(docs[0], deepcopy(TRANSCRIPT))
+        found = combine(docs, MEMBER, {})
+        assert found["fields"]["total_billed"] == 29500 and bool(found["issues"]) == asked
 
 
 def test_a_model_alone_cannot_clear_a_wrong_age():
     docs = documents(BILL, SUMMARY.replace("Age: 61", "Age: 36"))
-    for row in docs[1]["rows"]:
-        row["confidence"] = 73
+    docs[1]["observations"]["age"]["alone"] = True
     vision.merge(docs[1], dict(kind="discharge", age="60"))
     found = combine(docs, MEMBER, {})
-    assert found["flags"] == [] and found["issues"] == ["Confirm the age on the page"]
+    assert found["flags"] == [] and found["issues"] == [unclear("The age", dict(page=1))]
 
 
 def test_a_procedure_only_the_model_saw_needs_an_officer():
     docs = documents(BILL, SUMMARY)
     vision.merge(docs[1], dict(kind="discharge", procedure="Phaco with lens implant"))
-    assert combine(docs, MEMBER, {})["issues"] == ["Confirm the procedure on the page"]
+    assert combine(docs, MEMBER, {})["issues"] == [unclear("The procedure", dict(page=1))]
 
 
-def test_a_date_from_a_side_panel_is_not_a_skipped_bill_row():
+def test_a_row_the_model_does_not_list_is_no_forgery():
     beside = BILL.replace("Pharmacy 5,000.00", "Date discharged 5\n5,000.00\nPharmacy")
     beside = beside.replace("29,500", "69,500")
     honest = TRANSCRIPT | dict(total="69,500.00")
+    # The model lists no such row, so an officer looks, and nobody is accused.
     found = second(beside, honest)
-    assert found["flags"] == ["total_mismatch"]
-    assert found["fields"]["total_billed"] == 29500
-    # A small amount printed like the others still counts as skipped.
-    small = second(beside.replace("discharged 5\n", "sheet 5.00\n"), honest)
-    assert small["flags"] == [] and small["issues"]
+    assert found["flags"] == [] and found["issues"]
 
 
 def test_words_only_the_model_saw_need_an_officer():
@@ -142,7 +143,7 @@ def test_words_only_the_model_saw_need_an_officer():
     vision.merge(docs[1], dict(kind="discharge", diagnosis="Dengue fever"))
     data = combine(docs, MEMBER, {})
     assert data["fields"]["diagnosis"] == "Dengue fever"
-    assert data["issues"] == ["Confirm the diagnosis on the page"]
+    assert data["issues"] == [unclear("The diagnosis", dict(page=1))]
 
 
 def test_a_clear_ocr_value_beats_an_unsupported_model_value():
@@ -274,7 +275,7 @@ def test_handwriting_is_shown_but_always_confirmed(total):
     after = second("जय अस्पताल", handwritten("20,000", "5,000", "4,000", total=total))
     assert [line["amount"] for line in after["lines"]] == [20000, 5000, 4000]
     assert after["flags"] == []
-    assert any("Confirm the bill amounts" in issue for issue in after["issues"])
+    assert any(issue.startswith("The bill amount") for issue in after["issues"])
     unbalanced = any("check the total" in issue for issue in after["issues"])
     assert unbalanced == (total == "21,000")
 
@@ -288,6 +289,10 @@ def test_a_printed_forgery_is_still_named_when_the_page_looked_handwritten():
 def test_noise_ocr_read_in_handwriting_is_not_a_forgery():
     noise = "FINAL BILL\nBill No: H1\nPharmacy 48.00\nTotal 4,23,210.00"
     assert combine(documents(noise, SUMMARY), MEMBER, {})["flags"] == ["total_mismatch"]
-    after = second(noise, handwritten("20,000", "5,000", "4,000", total="29,000"))
+    docs = documents(noise, SUMMARY)
+    for item in (*docs[0]["lines"], docs[0]["total"]):
+        item["alone"] = True  # Two readers never see the same noise.
+    vision.merge(docs[0], handwritten("20,000", "5,000", "4,000", total="29,000"))
+    after = combine(docs, MEMBER, {})
     assert after["flags"] == [] and after["fields"]["total_billed"] == 29000
-    assert any("Confirm the bill amounts" in issue for issue in after["issues"])
+    assert any(issue.startswith("The bill amount") for issue in after["issues"])

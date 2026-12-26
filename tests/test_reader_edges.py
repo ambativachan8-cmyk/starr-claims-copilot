@@ -4,7 +4,6 @@ import pytest
 
 from app.combine import combine, same_rows, story
 from app.extract import CONTRADICTED, REDUCED, amount_last, mismatch, number, parse, parse_date
-from app.readings import balancing, repair_digit, vote
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
 UNREADABLE = "Unreadable bill row"
@@ -123,7 +122,7 @@ TOTAL 29,500.00"""
 def test_an_amount_carried_to_the_next_page_is_counted_once():
     data = claim(FIRST, SECOND, SUMMARY)
     assert data["fields"]["total_billed"] == 29500 and data["flags"] == []
-    assert "Incomplete invoice" not in data["issues"]
+    assert not [issue for issue in data["issues"] if "total was not found" in issue]
     # The second page alone proves its own rows and still misses the first page.
     page = documents(SECOND)[0]
     assert page["issues"] == [] and page["brought"] == 24000
@@ -137,28 +136,6 @@ def test_a_discount_column_is_taken_off_its_own_row(discount, billed):
     assert data["fields"]["total_billed"] == 24500 + billed and data["flags"] == []
 
 
-def test_readings_that_disagree_about_the_total_prove_nothing():
-    assert balancing([[10, 20, 30], [10, 25, 30]]) == (10, 20)
-    assert balancing([[10, 20, 30], [10, 25, 35]]) is None
-    assert balancing([[10, 20, None]]) is None
-    # 10 + 25 and 15 + 20 both make 35, so nobody can say which was printed.
-    assert balancing([[10, 20, 35], [15, 25, 35]]) is None
-
-
-def test_most_readings_decide_the_rupees_and_differing_paise_are_speckle():
-    doc = documents(BILL.replace("4,000.00", "4,000.50").replace("29,500", "30,000"))[0]
-    assert "Fractional line requires paise review" in doc["issues"]
-    rows = [20000.0, 4000.5, 5000.0, 500.0, 30000.0]
-    others = [[20000.0, 4000.2, 5000.0, 500.0, 30000.0], [20000.0, 4600.0, 5000.0, 500.0, 30000.0]]
-    vote(doc, [rows, *others])
-    assert [line["amount"] for line in doc["lines"]] == [20000, 4000, 5000, 500]
-    assert doc["issues"] == [] and mismatch(doc)  # the total stays as it was printed
-    # Paise that every reading agrees on are printed on the page.
-    doc = documents(BILL.replace("4,000.00", "4,000.50").replace("29,500", "30,000"))[0]
-    vote(doc, [rows, rows])
-    assert doc["lines"][1]["amount"] == 4000.5 and doc["issues"]
-
-
 TAXED = """TAX INVOICE
 Invoice No: G7
 Description Amount
@@ -166,28 +143,6 @@ Nursing charges 2,700.00
 Medicines 4,305.00
 GST 205.00
 Invoice total 7,005.00"""
-
-
-def test_a_tax_already_inside_the_rows_is_not_charged_again():
-    # Two rows are too few to prove the table on one reading, but every reading agrees.
-    doc = documents(TAXED)[0]
-    vote(doc, [[2700.0, 4305.0, 205.0, 7005.0], [2100.0, 4305.0, 205.0, 7005.0]])
-    assert [line["amount"] for line in doc["lines"]] == [2700, 4305] and not mismatch(doc)
-
-
-def test_a_digit_is_repaired_on_the_second_page_of_a_bill_too():
-    # Brought forward 24,000 + pharmacy 5,000 + gloves 500 = 29,500.
-    page = SECOND.replace("Pharmacy 5,000.00", "Pharmacy 5,000.00 5,900.00")
-    doc = documents(page)[0]
-    assert doc["lines"][0]["amount"] == 5900 and mismatch(doc)
-    repair_digit(doc)
-    assert doc["lines"][0]["amount"] == 5000 and not mismatch(doc)
-    # A bill that adds up, or has no total, is left alone.
-    for text in (SECOND, SECOND.replace("\nTOTAL 29,500.00", "")):
-        doc = documents(text)[0]
-        before = [dict(line) for line in doc["lines"]]
-        repair_digit(doc)
-        assert doc["lines"] == before
 
 
 @pytest.mark.parametrize("amount, issues", [("20,000.00", []), ("20,800.00", [CONTRADICTED])])
@@ -226,10 +181,10 @@ def test_a_tax_of_nothing_is_nothing_and_a_zero_beside_money_was_misread():
 
 def test_a_date_that_only_the_model_read_never_accuses():
     pages = documents(BILL.replace("Admitted: 2026-06-15\n", ""), SUMMARY)
-    pages[1]["observations"]["admission_date"]["unseen"] = True
+    pages[1]["observations"]["admission_date"]["alone"] = True
     data = combine(pages, MEMBER | dict(FirstPolicyStartDate="2026-06-16"), {})
     assert data["flags"] == []
-    assert "Confirm the dates, which only the model could read" in data["issues"]
+    assert "Confirm the dates, which only one reader saw" in data["issues"]
 
 
 def test_only_the_discharge_page_tells_the_story_and_from_the_first_detail():

@@ -14,10 +14,11 @@
 <div class="split">
 <div class="ledger">
 <section class="proposal">
-<div class="top"><div>{% if confirmed %}<small>{{'Payable if the questions are cleared' if r.decision=='query' else 'Proposed payable'}}</small><h2>{{r.payable_amount|money}}</h2>{% else %}<h2>Amount not confirmed</h2><small>{{r.payable_amount|money}} payable on what was read so far</small>{% endif %}</div><span class="tag {{r.decision}}">{{r.decision|title}}</span></div>
-<div class="bar"><i style="width:{{100*r.payable_amount/(r.fields.total_billed or 1)}}%"></i></div>
-<div class="top"><a href="#lines">Billed {{r.fields.total_billed|money}}</a><span>Deducted {{((r.fields.total_billed or 0)-r.payable_amount)|money}}</span></div>
-<p><b>{{t.why}}</b></p>
+{% set paying = final.amount if final else r.payable_amount %}
+<div class="top"><div>{% if final %}<small>Officer’s decision</small><h2>{{final.amount|money}}</h2>{% elif confirmed %}<small>{{'Payable if the questions are cleared' if r.decision=='query' else 'Proposed payable'}}</small><h2>{{r.payable_amount|money}}</h2>{% else %}<h2>Amount not confirmed</h2><small>{{r.payable_amount|money}} payable on what was read so far</small>{% endif %}</div>{% set shown = (final or r).decision %}<span class="tag {{shown}}">{{shown|title}}</span></div>
+<div class="bar"><i style="width:{{100*paying/(r.fields.total_billed or 1)}}%"></i></div>
+<div class="top"><a href="#lines">Billed {{r.fields.total_billed|money}}</a><span>Deducted {{((r.fields.total_billed or 0)-paying)|money}}</span></div>
+<p>{% if final %}<small>Desk proposal before the decision · {{r.decision|title}} · {{r.payable_amount|money}}</small>{% endif %}{% if not final or r.decision!='query' %}<b>{{t.why}}</b>{% endif %}</p>
 {% for flag in r.fraud_flags %}<p class="alert"><b>{{flag.replace('_',' ')|capitalize}}</b> · {{next_steps[flag]}} <a href="#c7.4">§7.4</a></p>{% endfor %}
 {% if 'name_age_mismatch' in r.fraud_flags %}{% for d in t.docs %}<p>{{d.kind|title}} · {% for key in ['patient_name','age','dob'] if key in d.observations %}{{source(d.observations[key],d.observations[key].value)}} {% endfor %}</p>{% endfor %}{% endif %}
 {% if 'duplicate_bill' in r.fraud_flags %}<p>Invoice number {% for d in t.docs if d.observations.bill_number %}{{source(d.observations.bill_number,d.observations.bill_number.value)}} {% endfor %}{% if earlier %}· <a href="/review/{{earlier.id}}">Open {{earlier.claim_id}} ↗</a>{% endif %}</p>{% endif %}
@@ -71,7 +72,7 @@
 <div class="viewer"><img id="scan" src="/review/{{job.id}}/page/{{first}}" alt="Selected source document"></div>
 {% for d in t.docs %}<details class="observations" {% if d.page!=first %}hidden{% endif %}><summary>Page observations & OCR checks</summary>
 {% for key,item in d.observations.items() %}<p>{{key.replace('_',' ')}} · {{source(item,item.value)}}</p>{% endfor %}
-{% if d.identity_note %}<p>{{d.identity_note}}</p>{% endif %}{% if d.copy_of is defined %}<p>Invoice already counted on page {{d.copy_of+1}}.</p>{% endif %}
+{% if d.copy_of is defined %}<p>Invoice already counted on page {{d.copy_of+1}}.</p>{% endif %}
 {% for read in d.reads %}<small>Read {{loop.index}} · {{read|join(', ')}}</small>{% endfor %}</details>{% endfor %}
 </section>
 <section id="ask"><form method="post" action="/review/{{job.id}}/ask#ask"><label for="question">Ask this claim</label>

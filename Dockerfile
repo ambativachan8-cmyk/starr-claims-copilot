@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr-e
  && useradd --create-home --uid 10001 officer && mkdir /state && chown officer /state
 WORKDIR /srv
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && python -c "import cv2,pymupdf"
+RUN pip install --no-cache-dir -r requirements.txt && python -c "import cv2,pymupdf,rapidocr"
 COPY app ./app
 COPY scripts/backfill.py scripts/check_reader.py ./scripts/
 USER officer

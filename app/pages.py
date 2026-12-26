@@ -198,6 +198,16 @@ def erase_rules(gray):
     return clean
 
 
+def sharpen(gray):
+    """Undo most of the blur of a shaky photo. Without this Tesseract read 85 of 131 expense
+    names on blurred bills, and with it all of them. A page that is already sharp gets less."""
+    detail = [
+        cv2.Laplacian(cv2.GaussianBlur(gray, (0, 0), size), cv2.CV_32F).std() for size in (1, 3)
+    ]
+    strength = 2 if detail[0] > 3.5 * detail[1] else 4
+    return cv2.addWeighted(gray, 1 + strength, cv2.GaussianBlur(gray, (0, 0), 3), -strength, 0)
+
+
 def cells(words):
     """Split a row at wide gaps. Keep each part's left and right edge to follow columns."""
     parts, end = [], None
@@ -221,42 +231,96 @@ def real_words(rows):
     )
 
 
-def read_page(gray, erase=True):
+def contrast(gray):
+    """How much stands out from the paper: 1 or less on a blank page, 3 or more under any blur."""
+    small = cv2.resize(gray, (200, 280), interpolation=cv2.INTER_AREA).astype(np.float32)
+    return float((small - cv2.GaussianBlur(small, (0, 0), 12))[20:-20, 20:-20].std())
+
+
+def read_page(gray):
+    """The first reader, Tesseract. Return its rows and the upright, straightened picture."""
     gray = even_light(flip_dark_panels(gray))
-    upright = best = ocr(gray, erase)
+    upright = best = ocr(gray)
     if real_words(upright[0]) < 8:
         # A photo taken sideways or upside down. Keep whichever turn reads best.
         for turns in (1, 3, 2):
             turned = np.rot90(gray, turns)
             height, width = turned.shape
             scale = min(1450 / width, 2200 / height)
-            attempt = ocr(cv2.resize(turned, None, fx=scale, fy=scale), erase)
+            attempt = ocr(cv2.resize(turned, None, fx=scale, fy=scale))
             best = max(best, attempt, key=lambda read: real_words(read[0]))
     # A page in Hindi reads badly every way up. One lucky word must not turn it over.
     return best if real_words(best[0]) >= 8 else upright
 
 
-def read_sides(jpeg, cut):
-    """The rows left and right of a cut in the picture that read_page returned."""
-    image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
-    left, right = ocr(image[:, :cut])[0], ocr(image[:, cut:])[0]
-    for row in right:
-        row["cells"] = [[start + cut, text, end + cut] for start, text, end in row["cells"]]
-    return left, right
+second_reader = None
+one_page = threading.Lock()
 
 
-def read_corner(jpeg):
-    """The rows in the top right corner of the picture that read_page returned."""
-    image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
-    height, width = image.shape
-    return ocr(image[: height // 4, width // 2 :])[0]
+def read_again(jpeg):
+    """The second reader, RapidOCR, on the picture that read_page returned. It finds and reads
+    text with neural networks, so it does not share Tesseract's mistakes. Its models come with
+    the package and run on this machine."""
+    global second_reader
+    image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    with one_page:  # One page at a time already uses every processor.
+        if second_reader is None:
+            from rapidocr import RapidOCR
+
+            second_reader = RapidOCR(
+                params={
+                    "Global.use_cls": False,
+                    "Global.log_level": "error",
+                    "EngineConfig.onnxruntime.intra_op_num_threads": min(4, os.cpu_count() or 1),
+                    # Finding the text works at a smaller size. It is still read at full size.
+                    "Det.limit_type": "max",
+                    "Det.limit_side_len": 960,
+                    "Rec.rec_batch_num": 1,
+                }
+            )
+        found = second_reader(image)
+    if found.boxes is None:
+        return []
+    words = [
+        dict(
+            # It often drops the space between two words, as in "Geeta MenonCollected".
+            text=re.sub(r"(?<=[a-z])(?=[A-Z][a-z])", " ", text),
+            conf=100 * float(score),
+            left=int(box[:, 0].min()),
+            top=int(box[:, 1].min()),
+            width=int(np.ptp(box[:, 0])),
+            height=int(np.ptp(box[:, 1])),
+        )
+        for box, text, score in zip(found.boxes, found.txts, found.scores)
+    ]
+    lines = []
+    for word in sorted(words, key=lambda word: word["top"] + word["height"] / 2):
+        middle = word["top"] + word["height"] / 2
+        last = lines[-1][-1] if lines else None
+        if last and last["top"] < middle < last["top"] + last["height"]:
+            lines[-1].append(word)
+        else:
+            lines.append([word])
+    return [row_of(sorted(line, key=lambda word: word["left"])) for line in lines]
 
 
-def ocr(gray, erase=True):
+def row_of(words):
+    """One printed row, from the words either reader found on it."""
+    top = min(int(w["top"]) for w in words)
+    bottom = max(int(w["top"]) + int(w["height"]) for w in words)
+    return dict(
+        text=" ".join(w["text"] for w in words),
+        y=top,
+        h=bottom - top,
+        cells=cells(words),
+        confidence=round(sum(float(w["conf"]) for w in words) / len(words)),
+        sure=[(w["text"], round(float(w["conf"]))) for w in words],
+    )
+
+
+def ocr(gray):
     image = straighten(gray)
-    clean = flip_dark_bands(image)
-    if erase:
-        clean = erase_rules(clean)
+    clean = sharpen(erase_rules(flip_dark_bands(image)))
     result = subprocess.run(
         [TESSERACT, "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
         input=cv2.imencode(".png", clean)[1].tobytes(),
@@ -271,20 +335,5 @@ def ocr(gray, erase=True):
     ):
         if word["text"] and word["text"].strip():
             groups[word["block_num"], word["par_num"], word["line_num"]].append(word)
-    rows = []
-    for words in groups.values():
-        top = min(int(w["top"]) for w in words)
-        bottom = max(int(w["top"]) + int(w["height"]) for w in words)
-        rows.append(
-            dict(
-                text=" ".join(w["text"] for w in words),
-                y=top,
-                h=bottom - top,
-                cells=cells(words),
-                confidence=round(sum(float(w["conf"]) for w in words) / len(words)),
-                sure=[(w["text"], round(float(w["conf"]))) for w in words],
-            )
-        )
-    return rows, cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 87])[
-        1
-    ].tobytes()
+    rows = [row_of(words) for words in groups.values()]
+    return rows, cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 87])[1].tobytes()

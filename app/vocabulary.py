@@ -150,9 +150,17 @@ LENS_SURGERY = (
 )
 LENS_BILLED = rf"{LENS_SURGERY}|\blens\b|intra-?\s?ocular"
 ABOUT_EYES = r"\beyes?\b|ocular|vision|sight|ophthal|retina|cornea|glaucoma"
-# The client's change request for 2027. A form may also print "Day care: No".
-DAY_CARE = r"\bday\W{0,3}care\b(?!(?: procedure| case| patient)?\s*[:?]\s*no\b)"
-NOT_DAY_CARE = r"\b(?:(?:not|never)(?: [a-z]+){0,4}|no) day\W{0,3}care\b"
+# The client's change request for 2027. A form may also print "Day care: No" or "N/A", and
+# "Day Care Centre" is the name of a place.
+DAY_CARE = (
+    r"\bday\W{0,3}care\b(?!(?: procedure| case| patient)?\s*(?:[:?-]+\s*(?:no|nil)|\W*(?:n/a|na|not applicable))\b)"
+    r"(?!(?: surgery| surgical)? (?:cent(?:re|er)|hospital|clinic|facility))"
+)
+# Also another visit, a stay that did not end as day care, and a list of services.
+NOT_DAY_CARE = (
+    r"\b(?:(?:not|never)(?: [a-z]+){0,4} |no |(?:shifted|converted) from "
+    r"|(?:review|follow\W?up|next|previous)\b[^·]{0,30}\b|(?:icu|opd|ipd|emergency)\W{1,3})day\W{0,3}care\b"
+)
 DAY_CARE_TREATMENT = (
     rf"{CATARACT}|dialysis|\bchemo(?:\b|[- ]?therap)|lithotrip|\beswl\b|tonsil+ectom"
     r"|(?:endo|gastro|colono|broncho|cysto|hystero|arthro|uretero|sigmoido|duodeno)scop|\bercp\b"

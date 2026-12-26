@@ -4,8 +4,6 @@ found each one by running the desk, and worked out the right answer from the pol
 import pytest
 
 from app.combine import combine
-from app.extract import REPAIRED
-from app.readings import repair_digit
 from app.rules import MIXED_ROOMS, adjudicate
 from scripts.sample_policy import policy
 from tests.test_rules import MEMBER, SUMMARY, documents
@@ -30,8 +28,6 @@ USUAL = ROOM + NURSING + PHARMACY
 
 def settle(*bills):
     docs = documents(*bills, SUMMARY.replace("61", "56"))
-    for doc in docs[:-1]:
-        repair_digit(doc)
     result, trace = adjudicate(combine(docs, PATIENT, {}), PATIENT, policy("SMART"))
     return result["decision"], result["payable_amount"], result["fraud_flags"], trace["issues"]
 
@@ -124,13 +120,6 @@ def test_quantity_and_rate_below_a_name_must_make_the_amount_beside_them():
     rows = ROOM + NURSING + "Pharmacy\n1 x 5,000 {}\nTOTAL {}"
     assert settle(HEAD + rows.format("5,000", "19,000"))[:2] == ("approve", 19000)
     assert settle(HEAD + rows.format("9,000", "23,000"))[0] == "query"
-
-
-def test_an_amount_corrected_from_its_own_row_is_confirmed():
-    # OCR may have misread 7,800. A forger may also have added 1,000 to the total.
-    rows = USUAL + "Injection MRP 2,800.00 1,800.00\nTOTAL 21,800.00"
-    decision, _, _, issues = settle(HEAD + rows)
-    assert decision == "query" and REPAIRED in issues
 
 
 @pytest.mark.parametrize("label", ["Insured / Patient", "Name / Patient", "UHID 7 / Patient"])

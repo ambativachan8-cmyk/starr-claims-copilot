@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.readings import unclear
 from tests.test_rules import BILL, SUMMARY, decide
 from tests.test_vision import LINES, TRANSCRIPT, second
 
@@ -54,7 +55,7 @@ def test_the_model_cannot_bend_an_amount_to_fit_a_forged_total():
     forged = forged.replace("29,500", "39,500")
     bent = [*LINES[:2], dict(label="Pharmacy", amount=15000), LINES[3]]
     data = second(forged, TRANSCRIPT | dict(lines=bent, total="39,500.00"))
-    assert data["issues"] == ["Confirm the bill amounts, which OCR could not fully read"]
+    assert data["issues"] == [unclear("The bill amount for Pharmacy", dict(page=0))]
 
 
 def test_paise_seen_only_by_the_model_need_review():

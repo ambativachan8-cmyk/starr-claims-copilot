@@ -12,6 +12,7 @@ from app.combine import combine
 from app.database import SessionFactory, create_tables
 from app.main import app
 from app.models import EvalJob, new_job_id
+from app.readings import unclear
 from app.rules import adjudicate
 from tests.test_rules import BILL, MEMBER, SUMMARY, documents
 
@@ -59,11 +60,10 @@ def summary(client, auth=None):
         (["Conflicting diagnosis"], [], True),
         (["Verify bill number"], ["duplicate_bill"], True),
         ([], ["total_mismatch"], False),
-        (["Incomplete invoice"], [], False),
+        (["The bill total was not found from page 1 on. Ask for the page that prints it"], [], False),
         ([SHORT_ROW], [], False),
         (["Unreadable bill row"], [], False),
-        (["Confirm the bill amounts, which OCR could not fully read"], [], False),
-        (["Confirm the amount corrected to make the bill add up"], [], False),
+        ([unclear("The bill amount for Pharmacy", dict(page=0))], [], False),
         (["A bill row where quantity × rate is not its amount"], [], False),
         (["File 2, page 3 could not be read"], [], False),
         (["Unmapped item: "], [], False),

@@ -5,6 +5,7 @@ import pytest
 
 from app import vision
 from app.combine import combine
+from app.readings import unclear
 from app.extract import classify
 from tests.test_bill_traps import HEAD, NURSING, PATIENT, PHARMACY, ROOM
 from tests.test_exam_eight import settle
@@ -92,37 +93,36 @@ def test_a_summary_page_and_its_items_are_counted_once(last):
         doc["file"] = file
     bundle = combine(docs, PATIENT, {})
     assert sum(line["amount"] for line in bundle["lines"]) == 19000
-    assert not {"Verify bill number", "Incomplete invoice"} & set(bundle["issues"])
+    assert "Verify bill number" not in bundle["issues"]
+    assert not [issue for issue in bundle["issues"] if "total was not found" in issue]
     # A second reading that slips on a proven page changes nothing.
     vision.merge(docs[1], dict(lines=[dict(label="Room rent", amount=1)], total=1))
     assert sum(line["amount"] for line in docs[1]["lines"]) == 19000
 
 
 @pytest.mark.parametrize(
-    "ages, sure, flags, asked",
+    "ages, alone, flags, asked",
     [
-        (("61", "64"), 80, [], True),  # one shaky pen stroke, and another page is right
-        (("61", "64"), 95, ["name_age_mismatch"], False),  # clearly printed
-        (("64", "64"), 80, ["name_age_mismatch"], False),  # nothing supports the real age
-        (("61", "69"), 80, ["name_age_mismatch"], False),  # 1 and 9 do not look alike
+        (("61", "64"), True, [], True),  # one shaky pen stroke, and another page is right
+        (("61", "64"), False, ["name_age_mismatch"], False),  # both readers saw it
+        (("61", "62"), True, [], False),  # a birthday may lie between
     ],
 )
-def test_a_shaky_digit_in_an_age_is_a_question(ages, sure, flags, asked):
+def test_an_age_that_only_one_reader_saw_is_a_question(ages, alone, flags, asked):
     ward = WARD.replace("Age: 56", f"Age: {ages[0]}")
     docs = documents(ward, SUMMARY.replace("61", ages[1]))
-    row = docs[1]["observations"]["age"]["row"]
-    docs[1]["rows"][row]["confidence"] = sure
+    docs[1]["observations"]["age"]["alone"] = alone
     member = PATIENT | dict(DateOfBirth="1965-01-01")
     bundle = combine(docs, member, {})
     assert bundle["flags"] == flags
-    assert ("Confirm the age on the page" in bundle["issues"]) == asked
+    assert (unclear("The age", dict(page=1)) in bundle["issues"]) == asked
 
 
 def test_a_diagnosis_may_run_on_into_the_next_row():
     text = "DISCHARGE SUMMARY\nPatient wants a new nose shape. No injury. No\nbreathing difficulty."
     doc = documents(text)[0]
     vision.merge(doc, dict(diagnosis="New nose shape. No injury. No breathing difficulty."))
-    assert not doc["observations"]["diagnosis"].get("unseen")
+    assert not doc["observations"]["diagnosis"].get("alone")
 
 
 def test_a_garbled_department_total_is_no_charge():
