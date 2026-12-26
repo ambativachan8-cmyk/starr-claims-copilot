@@ -1,4 +1,4 @@
-# Evidence register · 25 December 2026 IST
+# Evidence register · 26 December 2026 IST
 
 **Scope** • Synthetic organizer data and the remote sandbox. No official hidden score is known. No points are claimed.
 
@@ -8,6 +8,7 @@
 | Claims never seen before, organizer's style, six exams | 114/117 decisions |
 | Claims never seen before, unfamiliar hospital designs, nine exams | 98/187 decisions. Nearly all the rest went to an officer |
 | of which the latest, exam 11, on build `883a814` | 11/24 decisions, 16/24 amounts. The other 13 went to an officer |
+| Exam 13, on the build with two readers, `ec2f48b` | 24/30 decisions, 27/30 amounts. The other 6 went to an officer |
 | The rules for 2027, claims never seen before | 23/24 decisions, 24/24 amounts, 24/24 claim types |
 | Settled without an officer and wrong, on all 304 of those claims | 1 wrong approval and at least 2 wrong amounts, since fixed |
 | Time and model cost, 60 organizer claims on the server | 8.1 s on average, 18 s at the 95th percentile, ₹0.17 a claim |
@@ -18,6 +19,7 @@ These rows count the nine exams sealed until the code was frozen: 4, 5a, 5b, 6, 
 
 | Build | Where it ran |
 |---|---|
+| `ec2f48b` | [Two readers](#two-readers) on every page. All four CI jobs passed. In a throwaway copy on the server it read 13 claims. It sat exam 13. Not on the live desk when this was written |
 | `2d990a5` | On the live desk from 25 Dec, about 17:57. All four CI jobs passed. All 34 application files in the running container match it. 90 records, 451 log entries and 2 hospitals compared before and after, none changed. An invented claim with a printed 19-hour stay, sent to the live hook, came back as `query` with the amount unchanged at ₹9,890. Its code is `8cf0746` |
 | `8cf0746` | `883a814` with a clearer desk and [the 24-hour check](CHANGELOG.md). On a Windows laptop 839 tests passed and 3 were skipped. With OCR and rules alone, the organizer's 60 claims gave the same answers as `883a814` |
 | `883a814` | On the live desk from 24 Dec, about 21:12, to 25 Dec. All four CI jobs passed. 80 records and 410 log entries compared before and after, none changed. Its code is `399894c` |
@@ -86,6 +88,44 @@ On 25 Dec a new agent that saw only the brief and the policies wrote claims with
 - **With the hosted model**, build `883a814` then got 4/14 decisions and 7/14 amounts on those 14 claims, with none paid or rejected wrongly. One was a 19-hour stay that the policy does not cover. The build sent it to an officer only because the photo was unclear. It had no check for the 24 hours of clause 1.1.
 - **Six Hindi bills with real handwritten digits** and printed-font words: all six went to an officer. All six names were right and no amount was.
 - **24 new chat questions:** 12 answered well. The other 12 said too little or quoted a weak line. None invented a fact or used another claim.
+
+### Two readers
+
+On 26 Dec a second reader, RapidOCR, was put beside Tesseract. Build `2d990a5` is "before". Unless it says otherwise, these runs used no model, so they show the readers and the rules alone.
+
+| Organizer's 60 claims | Before | Two readers |
+|---|---:|---:|
+| Clean pages, decisions as in the approved run | 60/60 | 60/60 |
+| Blurred (sigma 2), decisions | 15/60 | 57/60 |
+| Blurred (sigma 2), amounts | 37/60 | 60/60 |
+| Blurred (sigma 2), false fraud flags | 6 | 0 |
+| Badly blurred (sigma 3), decisions | 7/60 | 27/60 |
+| Badly blurred (sigma 3), amounts | 0/60 | 55/60 |
+| Badly blurred (sigma 3), false fraud flags | 4 | 1 |
+| Wrongly paid or rejected, all three | 0 | 0 |
+
+- **With the hosted model**, the 60 clean claims gave the same answer in every field, and 20/20 labels, for ₹10.23.
+- **Do the readers make the same mistakes?** No amount that both readers agreed on was wrong, on clean or blurred copies of the 60 claims. They did share wrong letters in blurred names, such as Calitha for Lalitha. Names are therefore checked against the member record.
+- **What proposals rest on:** in 237 automatic proposals over eight runs, no amount came from one reader alone, and every name and date was read alike on at least one page.
+- **Time on the server**, 13 claims: 2.8 s in the middle and 3.8 s at most for both readers, with about 700 MB of memory. When the model had to look again at every page, five claims took 10.0 to 18.1 s. The policy lookup was not part of this.
+
+**Exam 13** was written on 26 Dec by a new agent that saw only the brief and the policies. Build `ec2f48b` sat it once on a laptop with the hosted model, before anyone looked at the answers.
+
+| 30 claims | First attempt |
+|---|---:|
+| Decisions | 24/30 |
+| of which organizer's style, photos, new designs | 11/12, 8/10, 5/8 |
+| Payable exact | 27/30 |
+| Paid or rejected wrongly | 0 |
+| Sent to an officer without need | 6 |
+| Planted frauds flagged | 7/9 |
+| False fraud flags | 1 |
+| Median and longest time, three claims at once | 17.7 s and 26.6 s |
+| Model cost per claim | ₹0.56 |
+
+- Both missed frauds still went to an officer. One was named as a stay already claimed under another bill. The other was a pharmacy row and total raised alike, where only the total in words showed the true amount. The desk did not notice that.
+- The false flag came from a table heading taken as a name. It was fixed afterwards. The same answers then gave no false flag and the same 24 decisions.
+- **Without the model**, the build before got 21/30 decisions and 21/30 amounts on these claims, and this one 20/30 and 22/30. Neither paid or rejected wrongly. The second reader adds certainty here, not more automatic answers.
 
 ### The same claims after fixes
 
