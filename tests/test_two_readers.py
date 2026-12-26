@@ -123,5 +123,7 @@ def test_the_two_readers_are_different_programs(monkeypatch):
     blurred = [cv2.GaussianBlur(np.ascontiguousarray(photo(t)), (0, 0), 2) for t in (BILL, SUMMARY)]
     files = [cv2.imencode(".png", page)[1].tobytes() for page in blurred]
     result, trace, _ = analyze(files, lambda: MEMBER, {}, lambda index, jpeg: None)
-    assert trace["issues"] == [] and result["fields"]["total_billed"] == 29500
+    # The policy PDFs are private, so a public copy of this repository runs without them.
+    assert set(trace["issues"]) <= {"Verify policy wording and plan"}
+    assert result["fields"]["total_billed"] == 29500
     assert read_again(cv2.imencode(".jpg", np.full((400, 400), 255, np.uint8))[1].tobytes()) == []

@@ -26,11 +26,12 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' localhost:8080/api/eval/claims)" = 422
           docker run -i --rm --network none desk python - <<'PAGE'
-          import cv2, numpy as np
+          import numpy as np
+          from PIL import Image, ImageDraw, ImageFont
           from app.pages import read_again, read_page
-          page = np.full((900, 1400), 255, "uint8")
-          cv2.putText(page, "TOTAL 29,500.00", (80, 400), cv2.FONT_HERSHEY_SIMPLEX, 3, 0, 6)
-          rows, jpeg = read_page(page)
+          page = Image.new("L", (1240, 900), 255)
+          ImageDraw.Draw(page).text((80, 400), "TOTAL 29,500.00", 0, ImageFont.load_default(40))
+          rows, jpeg = read_page(np.array(page))
           for reader in (rows, read_again(jpeg)):
               print(reader)
               assert any("29,500.00" in row["text"] for row in reader)
