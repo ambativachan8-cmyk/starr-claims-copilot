@@ -178,6 +178,11 @@ def same_charge(line, text):
     return named and same_rupees(line, text)
 
 
+def known(text):
+    """Which of the rules' words this wording holds."""
+    return {words for words in RULE_WORDS if re.search(words, text, re.I)}
+
+
 def same_value(field, ours, theirs):
     """Whether both readers understood a field alike. A name may be shorter for one of them. The
     member's record then tells which is whole."""
@@ -189,10 +194,9 @@ def same_value(field, ours, theirs):
         return lookalike(normalize(ours)) == lookalike(normalize(theirs))
     # "Hernia" beside "Inguinal hernia" loses the word that a waiting period turns on. A speck
     # read as "eaters" changes nothing.
-    return same_words(theirs, ours) or all(
-        bool(re.search(words, ours, re.I)) == bool(re.search(words, theirs, re.I))
-        for words in RULE_WORDS
-    )
+    if known(ours) == known(theirs):
+        return True
+    return known(ours) > known(theirs) and same_words(ours, theirs) and same_words(theirs, ours)
 
 
 def same_room(doc, other):
@@ -232,6 +236,10 @@ def compare(doc, other):
     for field, item in ours:
         theirs = other["observations"].get(field, item)["value"]
         item["other"] = theirs
+        if field in ("diagnosis", "procedure") and not same_value(field, item["value"], theirs):
+            if same_value(field, theirs, item["value"]):
+                # "Hysterectowy" is never by chance a listed treatment, so the other one is right.
+                item["value"] = theirs
         alike = printed(field, item["value"], text_at(item))
         item["alone"] = not (alike and same_value(field, item["value"], theirs))
         whole = rf"(?<!\S){re.escape(theirs)}(?!\S)"

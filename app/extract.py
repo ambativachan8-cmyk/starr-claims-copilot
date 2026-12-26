@@ -326,18 +326,26 @@ def headline(rows):
     return []
 
 
+# The heading beside "Patient" or "Diagnosis" when the values stand in the row below.
+HEADING = r"(?:age\W*(?:sex|gender)?|sex|gender|(?:procedure|surgery|operation)(?: or treatment)?)"
+
+
 def read_value(field, raw):
     """Return a clean value, None when it is not usable, or raise on an impossible date."""
     if field == "diagnosis":
         # Drop a trailing ICD code such as (H25.9) or [H25.9]. Keep words such as (right eye).
         words = ICD_CODE.sub("", raw).strip(" (")
-        return words if re.search(r"[a-z]{3}", words, re.I) else None
+        heading = re.fullmatch(rf"{HEADING}\W*", words, re.I)
+        return words if re.search(r"[a-z]{3}", words, re.I) and not heading else None
     if field not in VALUES:
         return raw or None
     if field == "patient_name":
         raw = re.sub(r"[^\w\s.']|_", "", raw)
-        if re.search(TABLE_HEADING, raw, re.I):
-            return None  # The heading of a table beside a side panel.
+        raw = re.sub(rf"(?<=\w) +{HEADING}$", "", raw, flags=re.I)
+        if re.search(TABLE_HEADING, raw, re.I) or re.fullmatch(HEADING, raw.strip(), re.I):
+            return None  # The next heading of a table, whose values stand in the row below.
+        if expense(raw) != "unknown":
+            return None  # A bill row beside a side panel.
     if field == "bill_number":
         raw = SPLIT_NUMBER.sub("", raw)
     if "date" in field:

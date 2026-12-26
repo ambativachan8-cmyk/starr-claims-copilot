@@ -260,3 +260,17 @@ def test_a_smudged_page_with_one_legible_name_is_not_passed_over(monkeypatch):
     monkeypatch.setattr(readings, "contrast", lambda image: 9)
     assert two(monkeypatch, first, second)["unread"]
     assert not two(monkeypatch, first, first)["unread"]
+
+
+def test_a_garbled_treatment_still_meets_its_waiting_period(monkeypatch):
+    right = swap(SUMMARY, "Pneumonia", "Menorrhagia\nProcedure: Hysterectomy")
+    wrong = swap(right, "Hysterectomy", "Hysterectowy")
+    for pair in ((wrong, right), (right, wrong)):
+        assert outcome(monkeypatch, (BILL, BILL), pair, member=RECENT)["decision"] == "reject"
+
+
+def test_a_heading_or_an_expense_is_not_a_patient(monkeypatch):
+    boxed = swap(SUMMARY, "Name: Example Person\nAge: 61\n", "Patient Age, sex IP number\n")
+    beside = swap(BILL, "Patient: Example Person", "PATIENT Room rent - Deluxe single 2 10,000.00")
+    assert "patient_name" not in two(monkeypatch, boxed, boxed)["observations"]
+    assert "patient_name" not in two(monkeypatch, beside, beside)["observations"]
