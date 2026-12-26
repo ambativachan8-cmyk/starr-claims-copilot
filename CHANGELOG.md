@@ -306,3 +306,4 @@ A digit misread alike in a row and in the total passed the sum check. Now a seco
 - Count a pharmacy slip that repeats one row of the bill once, and never add an advance-payment receipt to the bill.
 - Keep the reader that knows the treatment. "Hysterectowy" beside "Hysterectomy" had missed the 24-month wait.
 - Never take the heading of a table, or a bill row beside it, for a patient's name. The wider form of this was found by exam 13 and fixed after it.
+- Ask nothing when both readers name the same known operation and differ by one letter. On Linux Tesseract read "with IOL" as "with OL", which sent two of the organizer's cataract claims to the model or an officer for nothing.

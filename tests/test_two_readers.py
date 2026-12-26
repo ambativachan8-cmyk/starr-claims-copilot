@@ -276,3 +276,19 @@ def test_a_heading_or_an_expense_is_not_a_patient(monkeypatch):
     beside = swap(BILL, "Patient: Example Person", "PATIENT Room rent - Deluxe single 2 10,000.00")
     assert "patient_name" not in two(monkeypatch, boxed, boxed)["observations"]
     assert "patient_name" not in two(monkeypatch, beside, beside)["observations"]
+
+
+# As Tesseract and RapidOCR read two of the organizer's summaries on the server.
+@pytest.mark.parametrize(
+    "ours, theirs, asked",
+    [
+        ("Phacoemulsification with OL", "Phacoemulsificationwith IOL", False),
+        ("Phacoemulsification with lIOL", "Phacoemulsification with IOL", False),
+        ("Phacoemulsification with IOL", "Cataract surgery", True),
+        ("LSCS", "LSGS", True),
+    ],
+)
+def test_one_letter_in_a_known_operation_asks_nothing(monkeypatch, ours, theirs, asked):
+    pages = [f"{SUMMARY}\nProcedure: {words}" for words in (ours, theirs)]
+    for pair in (pages, pages[::-1]):
+        assert two(monkeypatch, *pair)["observations"]["procedure"]["alone"] is asked

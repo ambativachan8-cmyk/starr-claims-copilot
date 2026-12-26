@@ -183,6 +183,13 @@ def known(text):
     return {words for words in RULE_WORDS if re.search(words, text, re.I)}
 
 
+def one_letter_apart(ours, theirs):
+    """Whether two wordings are the same but for one letter. Spaces do not count."""
+    ours, theirs = normalize(ours), normalize(theirs)
+    blocks = SequenceMatcher(None, ours, theirs).get_matching_blocks()
+    return sum(block.size for block in blocks) >= max(len(ours), len(theirs)) - 1
+
+
 def same_value(field, ours, theirs):
     """Whether both readers understood a field alike. A name may be shorter for one of them. The
     member's record then tells which is whole."""
@@ -241,6 +248,8 @@ def compare(doc, other):
                 # "Hysterectowy" is never by chance a listed treatment, so the other one is right.
                 item["value"] = theirs
         alike = printed(field, item["value"], text_at(item))
+        if field == "procedure" and field in other["observations"] and known(theirs):
+            alike |= one_letter_apart(item["value"], theirs)  # "with IOL" and "with lIOL"
         item["alone"] = not (alike and same_value(field, item["value"], theirs))
         whole = rf"(?<!\S){re.escape(theirs)}(?!\S)"
         longer = normalize(item["value"]).startswith(normalize(theirs)) and field not in DATES
