@@ -19,8 +19,9 @@ These rows count the nine exams sealed until the code was frozen: 4, 5a, 5b, 6, 
 
 | Build | Where it ran |
 |---|---|
-| `ec2f48b` | [Two readers](#two-readers) on every page. All four CI jobs passed. In a throwaway copy on the server it read 13 claims. It sat exam 13. Not on the live desk when this was written |
-| `2d990a5` | On the live desk from 25 Dec, about 17:57. All four CI jobs passed. All 34 application files in the running container match it. 90 records, 451 log entries and 2 hospitals compared before and after, none changed. An invented claim with a printed 19-hour stay, sent to the live hook, came back as `query` with the amount unchanged at ₹9,890. Its code is `8cf0746` |
+| `240ca39` | On the live desk from 26 Dec. `ec2f48b` with a wider heading rule and one fewer needless question. All four CI jobs passed. In a throwaway copy on the server with an empty database, five of the organizer's claims, CLM002, CLM004, CLM028, CLM046 and CLM058, gave the approved answers with the hosted model on and with it off. Before this fix CLM046 had gone to an officer. The same readers and rules, without the model, gave the approved answer in every field for all 60 on the server |
+| `ec2f48b` | [Two readers](#two-readers) on every page. All four CI jobs passed. In a throwaway copy on the server it read 13 claims. It sat exam 13. Never on the live desk |
+| `2d990a5` | On the live desk from 25 Dec, about 17:57, to 26 Dec. All four CI jobs passed. All 34 application files in the running container match it. 90 records, 451 log entries and 2 hospitals compared before and after, none changed. An invented claim with a printed 19-hour stay, sent to the live hook, came back as `query` with the amount unchanged at ₹9,890. Its code is `8cf0746` |
 | `8cf0746` | `883a814` with a clearer desk and [the 24-hour check](CHANGELOG.md). On a Windows laptop 839 tests passed and 3 were skipped. With OCR and rules alone, the organizer's 60 claims gave the same answers as `883a814` |
 | `883a814` | On the live desk from 24 Dec, about 21:12, to 25 Dec. All four CI jobs passed. 80 records and 410 log entries compared before and after, none changed. Its code is `399894c` |
 | `399894c` | `b30a3ae` and one fix from [the check on the live desk](#sixteen-claims-through-the-live-hook) |
