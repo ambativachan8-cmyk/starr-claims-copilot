@@ -33,6 +33,8 @@ NOT_AN_ILLNESS = r"\b(?:hospital|department|dept|division|unit|ward|clinic|centr
 # An annexure repeats charges of the bill, and an estimate comes before it. Counting either
 # would pay them twice.
 NOT_CHARGED = r"break-?\s?up only|items are already included|\bestimated?\b|quotation|pro-?\s?forma"
+# Money the patient paid in advance. It names the bill but charges nothing.
+ADVANCE_RECEIPT = r"\breceipt\b.*\b(?:advance|deposit)\b"
 # First match wins. A bill mentions discharge dates and a summary mentions prescriptions.
 PAGE_KINDS = [
     ("other", r"break-?\s?up only|items are already included"),

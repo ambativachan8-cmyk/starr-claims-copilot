@@ -13,6 +13,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from app.vocabulary import (
+    ADVANCE_RECEIPT,
     ATTENDANT,
     DEDUCTION,
     ICU,
@@ -104,13 +105,13 @@ PRICED_ROW = re.compile(
 MONEY_CELL = re.compile(rf"(?:{RUPEE}\s*)?({AMOUNT})(?:\s?/\s?-)?\W*", re.I)
 # A bill with two tables may end in "BILL TOTAL (A + B)".
 TOTAL_LABEL = rf"\W*(?:{TOTAL})\W*(?:[a-d](?:\s*[+&]\s*[a-d])+\W*)?(?:rs\.?|inr|₹)?\W*(?:\((?:all days|incl[^)]*)\)\W*)?"
-TAX_ROW = r"\W*(?:[csi]?gst|[o0]st|tax)\b"
 SERIAL = re.compile(r"^\W*(?!(?:o\.?t|iv|ct|x)\b)\w{1,2}\b[\W_]+(?=\w)", re.I)
 UNREADABLE = "Unreadable bill row"
 CONTRADICTED = "A bill row where quantity × rate is not its amount"
 IMPOSSIBLE = "Invalid calendar date"
 PAISE = "Fractional line requires paise review"
 REDUCED = "Check advance or discount on the bill. The amount shown does not subtract it"
+LATER_TOTAL = "A later total on the bill is higher"
 # "Day 3 - Friday, 27-Nov-2026" heads the rows of one day. Its year is no amount.
 DAY_HEADING = r"\W*day\s?\d{1,2}\W+(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W+)?\d{1,2}[-/. ]\w{2,9}[-/. ]\d{2,4}\W*"
 CONTINUED = r"\bcont(?:d|inued)?\b\W*(?:on|to|from)\W+(?:page|sheet|next)\b"
@@ -230,6 +231,8 @@ def classify(text):
     title = re.search(rf"{SUMMARY_TITLE}|course in hospital", text, re.I)
     if kind == "bill" and title and not PRICED_ROW.search(text):
         return named_kind(re.sub(r"\bbil+\s?(?:no|number|ref)", "", text, flags=re.I))
+    if kind == "bill" and re.search(ADVANCE_RECEIPT, text, re.I | re.S):
+        return kind if PRICED_ROW.search(text) or re.search(BILL_TABLE, text, re.I) else "other"
     return kind
 
 
@@ -415,7 +418,7 @@ def parse(rows, page):
                 doc["issues"].append(REDUCED)
             named = re.fullmatch(TOTAL_LABEL, money[1], re.I)
             if named and float(number(money[2])) - doc["total"]["amount"] >= 1:
-                doc["issues"].append("A later total on the bill is higher")
+                doc["issues"].append(LATER_TOTAL)
     if kind == "discharge" and "diagnosis" not in doc["observations"]:
         for field, value, row in headline(rows):
             if value := read_value(field, value):

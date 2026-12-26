@@ -133,7 +133,14 @@ def short_stay(bundle):
     first, last = map(date.fromisoformat, dates)
     if last - first != timedelta(days=1):
         return None
-    times = bundle.get("times", [])
+    # Each reader's own times, and then the times of both: one may have lost the discharge time.
+    clocks = [*zip(*bundle.get("clocks", []))]
+    reads = [[time for page in read for time in page] for read in clocks]
+    both = list(dict.fromkeys([*bundle.get("times", []), *sum(reads, [])]))
+    return next(filter(None, (under_a_day(dates, read) for read in [*reads, both])), None)
+
+
+def under_a_day(dates, times):
     # "09:30" is the morning when another time here, such as 18:20, uses the 24-hour clock.
     whole_day = any(clock == "24" for *_, clock in times)
     came, left = (

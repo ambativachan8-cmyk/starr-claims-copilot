@@ -13,7 +13,9 @@ from app.extract import (
     AMOUNT,
     DATE,
     IMPOSSIBLE,
+    LATER_TOTAL,
     PAISE,
+    REDUCED,
     UNREADABLE,
     figures,
     has_figure,
@@ -24,7 +26,17 @@ from app.extract import (
     recognised,
 )
 from app.pages import contrast, read_again, read_page
-from app.vocabulary import expense
+from app.vocabulary import (
+    ACCIDENT,
+    CATARACT,
+    DAY_CARE_TREATMENT,
+    EXCLUDED_CARE,
+    ICU,
+    SPECIFIC_WAIT,
+    STAY_DAYS,
+    SUGGESTS_EXCLUDED,
+    expense,
+)
 
 # Facts a page of each kind should yield.
 NEEDED = {
@@ -34,6 +46,15 @@ NEEDED = {
 # One wrong letter or digit in any of these makes another person, another day or another bill.
 EXACT = ("patient_name", "age", "bill_number", "policy", "insured_sum")
 DATES = ("admission_date", "discharge_date", "dob")
+# What the rules look for in a diagnosis or procedure.
+RULE_WORDS = (
+    ACCIDENT,
+    CATARACT,
+    DAY_CARE_TREATMENT,
+    EXCLUDED_CARE,
+    SPECIFIC_WAIT,
+    SUGGESTS_EXCLUDED,
+)
 
 
 def amounts(doc):
@@ -152,7 +173,45 @@ def same_charge(line, text):
         line["label"] = re.sub(rf"[\s|]*{AMOUNT}[\s|]*$", "", text).strip()
     named = "unknown" in (ours, theirs) and ours != theirs
     named = named or ours == theirs != "unknown" or same_words(line["label"], text)
+    if ours == "room" and (days := re.search(STAY_DAYS, line["label"], re.I)):
+        named &= days[1] in re.findall(STAY_DAYS, text, re.I)
     return named and same_rupees(line, text)
+
+
+def same_value(field, ours, theirs):
+    """Whether both readers understood a field alike. A name may be shorter for one of them. The
+    member's record then tells which is whole."""
+    if field in DATES:
+        return ours == theirs
+    if field == "patient_name":
+        return True
+    if field in EXACT:
+        return lookalike(normalize(ours)) == lookalike(normalize(theirs))
+    # "Hernia" beside "Inguinal hernia" loses the word that a waiting period turns on. A speck
+    # read as "eaters" changes nothing.
+    return same_words(theirs, ours) or all(
+        bool(re.search(words, ours, re.I)) == bool(re.search(words, theirs, re.I))
+        for words in RULE_WORDS
+    )
+
+
+def same_room(doc, other):
+    """The kind of room, its daily rate and the days decide the cut. Rate × days must make the
+    rent that both readers saw, so one reader is enough for these two unless the other differs."""
+
+    def told(read):
+        room = read.get("room") or {}
+        rows = [line for line in read["lines"] if expense(line["label"]) == "room"]
+        rent = sum(line["amount"] for line in rows)
+        icu = room.get("icu") or any(re.search(ICU, line["label"], re.I) for line in rows)
+        product = room.get("rate", 0) * room.get("days", 0)
+        stay = (room["rate"], room["days"]) if product and abs(product - rent) < 1 else None
+        return bool(icu), stay, {line["amount"]: line["rate"] for line in rows if "rate" in line}
+
+    (icu, stay, rates), (their_icu, their_stay, their_rates) = told(doc), told(other)
+    if icu != their_icu or stay and their_stay and stay != their_stay:
+        return False
+    return all(their_rates.get(amount, rate) == rate for amount, rate in rates.items())
 
 
 def compare(doc, other):
@@ -171,22 +230,36 @@ def compare(doc, other):
             item["alone"] = not printed(field, item["value"], text)
     ours = [i for i in doc["observations"].items() if "alone" not in i[1]]
     for field, item in ours:
-        item["alone"] = not printed(field, item["value"], text_at(item))
         theirs = other["observations"].get(field, item)["value"]
         item["other"] = theirs
-        whole = rf"(?<!\S){re.escape(str(theirs))}(?!\S)"
-        if item["alone"] and re.search(whole, doc["rows"][item["row"]]["text"], re.I):
+        alike = printed(field, item["value"], text_at(item))
+        item["alone"] = not (alike and same_value(field, item["value"], theirs))
+        whole = rf"(?<!\S){re.escape(theirs)}(?!\S)"
+        longer = normalize(item["value"]).startswith(normalize(theirs)) and field not in DATES
+        if item["alone"] and longer and re.search(whole, doc["rows"][item["row"]]["text"], re.I):
             item.update(value=theirs, alone=False)  # Ours ran on into a scrap of dirt.
+        if field in DATES and field not in other["observations"]:
+            # In one row with both dates, theirs may be the other date.
+            item["alone"] |= any(
+                twin is not item and twin["value"] == item["value"] and twin["row"] == item["row"]
+                for name, twin in ours
+                if name in DATES
+            )
     for line in doc["lines"]:
         line["alone"] = not same_charge(line, text_at(line))
+    if doc["kind"] == other["kind"] == "bill" and not same_room(doc, other):
+        for line in doc["lines"]:
+            line["alone"] |= expense(line["label"]) == "room"
     if "total" in doc:
         doc["total"]["alone"] = not same_rupees(doc["total"], text_at(doc["total"]))
     dropped = {IMPOSSIBLE} - {*other["issues"]}  # One reader alone accuses nobody.
     if not any(line["amount"] % 1 for line in doc["lines"]):
         dropped.add(PAISE)
     doc["issues"] = [issue for issue in doc["issues"] if issue not in dropped]
-    if "times" in other:
-        doc["times"] = list(dict.fromkeys([*doc.get("times", []), *other["times"]]))
+    # A discount or a later total that one reader missed is still on the page.
+    missed = {REDUCED, LATER_TOTAL} & {*other["issues"]} - {*doc["issues"]}
+    doc["issues"] += sorted(missed)
+    doc["clocks"] = [doc.get("times", []), other.get("times", [])]
     if doc["kind"] == "bill":
         doc["reads"] = [amounts(doc), amounts(other)]
         lost = sorted(amounts(doc)[:-1]) != sorted(amounts(other)[:-1])
@@ -196,16 +269,17 @@ def compare(doc, other):
 
 
 def unread(doc, other, image):
-    """Neither reader found a fact, they agree on next to no word, and yet the page is not blank.
-    It may be a bill, so it must not be passed over in silence."""
-    if doc["observations"] or doc["lines"]:
+    """The two readers agree on next to no word, and yet the page is not blank. It may be a bill,
+    so it must not be passed over in silence."""
+    if doc["lines"] or doc["kind"] in NEEDED:
         return False
     ours, theirs = (
         {w for row in read["rows"] for w in re.findall(r"[a-z]{3,}|\d{3,}", row["text"].casefold())}
         for read in (doc, other)
     )
     alike = len(ours & theirs)
-    return alike < 3 and alike * 2 < max(len(ours), len(theirs), 1) and contrast(image) > 2.5
+    share = alike / max(len(ours), len(theirs), 1)  # Three words may be just "Patient" and a name.
+    return share < (0.5 if alike < 4 else 0.2) and contrast(image) > 2.5
 
 
 def read_document(image, page):

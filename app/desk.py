@@ -30,7 +30,7 @@ from sqlalchemy.orm import aliased
 from app import chat, config
 from app.database import SessionFactory
 from app.combine import AMOUNT, TOTAL
-from app.extract import CONTRADICTED, UNREADABLE
+from app.extract import CONTRADICTED, LATER_TOTAL, UNREADABLE
 from app.files import MAX_BATCH, MAX_FILE
 from app.jobs import enqueue, log
 from app.models import EvalJob, Event, Hospital, new_job_id
@@ -191,7 +191,7 @@ AMOUNT_DOUBTS = {
     UNREADABLE,
     CONTRADICTED,
     "Bill rows could not all be read, so check the total",
-    "A later total on the bill is higher",
+    LATER_TOTAL,
     "Unmapped item: ",  # a row whose name could not be read at all
 }
 

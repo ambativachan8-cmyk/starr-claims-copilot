@@ -165,11 +165,12 @@ def test_only_names_printed_in_this_policy_are_offered(monkeypatch):
 
 
 def test_a_date_the_model_shares_with_another_page_corrects_a_misread_one(monkeypatch):
-    # OCR read the 15/06 of the bill as 20/06 with confidence. The summary prints 15/06.
+    # One page reader took the 15/06 of the bill for 20/06. The summary prints 15/06.
     bill = BILL.replace("15/06/2026", "20/06/2026")
     seen = dict(kind="bill", admission_date="15/06/2026")
     monkeypatch.setattr(vision, "look", lambda *_, **__: seen)
     docs = documents(bill, SUMMARY)
+    docs[0]["observations"]["admission_date"]["alone"] = True
     assert vision.read_again(docs, [b"", b""]) == 2
     assert docs[0]["observations"]["admission_date"]["value"] == "2026-06-15"
     # A date that no other page prints does not replace what OCR read clearly.

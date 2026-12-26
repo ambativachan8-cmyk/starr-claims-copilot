@@ -24,11 +24,9 @@ from app.clauses import ask
 from app.extract import (
     AMOUNT,
     CONTRADICTED,
-    MONEY_ROW,
     PAISE,
     UNREADABLE,
     charged_rows,
-    mismatch,
     number,
     read_value,
 )
@@ -212,9 +210,9 @@ def merge_facts(doc, answer, others=()):
         # "Lap appendicectomy" on the bill confirms the operation in the summary.
         if field == "procedure" and len(name := max(re.findall(r"\w+", value), key=len)) > 7:
             seen |= any(same_words(name, text) for other in others for text in other["texts"])
-        # What both readers read alike stands, unless the model's value is on the page too.
+        # What both page readers read alike stands.
         ours = doc["observations"].get(field)
-        if seen or not ours or ours.get("alone"):
+        if not ours or ours.get("alone"):
             if not seen and field == "age" and ours and ours["value"] != value:
                 continue  # The model alone must not clear a doubt about the wrong person.
             where = place(doc, index, value, seen)
@@ -259,6 +257,7 @@ def merge_bill(doc, answer):
     unsure = doc["issues"] or "total" not in doc or any(item.get("alone") for item in doubtful)
     if doc["lines"] and not unsure:
         return  # Two readers agree on the whole bill, so one more reading changes nothing.
+    room_unclear = any(expense(x["label"]) == "room" and x.get("alone") for x in doc["lines"])
     lines = []
     for entry in answer.get("lines") or []:
         label, amount = str(entry.get("label") or "").strip(), money(entry.get("amount"))
@@ -292,9 +291,11 @@ def merge_bill(doc, answer):
     handwriting = answer.get("by_hand") and not any(seen for *_, seen, _ in lines)
     if not (ours == listed or whole or handwriting or balanced and (total_seen or "total" not in doc)):
         # Lines that miss a total both readers saw mean forgery, or a row the model skipped.
+        named = Counter((expense(label), float(amount)) for label, amount, *_ in lines)
         for line in doc["lines"]:
-            if listed[line["amount"]]:
-                listed[line["amount"]] -= 1
+            same = expense(line["label"]), line["amount"]
+            if named[same] and same[0] != "room":
+                named[same] -= 1
                 line["alone"] = False
         return
     proofs = [proven_row(doc, amount, index, entry) for _, amount, index, _, entry in lines]
@@ -315,6 +316,7 @@ def merge_bill(doc, answer):
             and (row_with(doc, has_amount, rate) is not None or elsewhere(doc, has_amount, rate))
         ):
             line["rate"] = float(rate)
+            room_unclear = False
             doc["room"] = dict(
                 icu=bool(re.search(ICU, label, re.I)),
                 rate=float(rate),
@@ -323,6 +325,8 @@ def merge_bill(doc, answer):
                 row=line["row"],
             )
         doc["lines"].append(line)
+    for line in doc["lines"]:
+        line["alone"] |= room_unclear and expense(line["label"]) == "room"
     if handwriting and not total_seen:
         doc.pop("total", None)
     if total is not None and not carried and (total_seen or "total" not in doc):

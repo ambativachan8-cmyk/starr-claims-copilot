@@ -5,7 +5,6 @@ import re
 from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal
-from difflib import SequenceMatcher
 
 from dateutil.relativedelta import relativedelta
 
@@ -117,6 +116,7 @@ def no_such_day(docs):
         for doc in docs
         for index, row in enumerate(doc["rows"])
         for match in re.finditer(NO_SUCH_DAY, row["text"], re.I)
+        if "elsewhere" not in doc or normalize(match[0]) in normalize(" ".join(doc["elsewhere"]))
     ]
     return found if len(found) > 1 else []
 
@@ -161,6 +161,31 @@ def drop_summary(docs):
                     doc["observations"].setdefault("bill_number", serial)
 
 
+def drop_slips(docs):
+    """A pharmacy slip may quote the bill's own number and list what one row of it charged. That
+    money is counted already. A slip with gloves or an unknown item stays, for an officer."""
+    bills = [doc for doc in docs if doc["kind"] == "bill" and "bill_number" in doc["observations"]]
+    for slip in bills:
+        number, total = slip["observations"]["bill_number"], slip.get("total")
+        if not total or not adds_up_exactly(slip) or one_reader(number, total, *slip["lines"]):
+            continue
+        if any(expense(line["label"]) != "covered" for line in slip["lines"]):
+            continue
+        for bill in bills:
+            theirs = bill["observations"]["bill_number"]
+            if bill is slip or normalize(theirs["value"]) != normalize(number["value"]):
+                continue
+            if len(bill["lines"]) > 1 and any(
+                line["amount"] == total["amount"]
+                and expense(line["label"]) == "covered"
+                and not one_reader(line, theirs)
+                for line in bill["lines"]
+            ):
+                slip.update(lines=[], issues=[], copy_of=bill["page"])
+                del slip["total"]
+                break
+
+
 def join_bills(docs):
     """Count each invoice once: drop repeated pages, append continuation pages."""
     bills, issues = {}, []
@@ -199,6 +224,8 @@ def join_bills(docs):
                     serial = key
                     break
         bill = bills.get(serial)
+        if bill and not one_reader(doc["observations"].get("bill_number", {"alone": True})):
+            bill["doubtful"] = False
         if bill is None:
             bills[serial] = dict(
                 pages=[amounts(doc)],
@@ -209,6 +236,7 @@ def join_bills(docs):
                 given_back=doc.get("given_back", 0),
                 issues=list(doc["issues"]),
                 text=page_text(doc),
+                doubtful=one_reader(doc["observations"].get("bill_number", {})),
                 interim=any(re.search(INTERIM, row["text"], re.I) for row in doc["rows"][:8]),
             )
         elif amounts(doc) in bill["pages"]:
@@ -324,8 +352,10 @@ def check_identity(docs, member, admission):
     for doc, item in names:
         if same_person(item["value"], reference):
             continue
-        if item.get("alone"):
-            if same_person(item["other"], reference):
+        if same_person(item.get("other", ""), reference) and not item.get("alone"):
+            issues.append(unclear("The patient name", item))  # One reader lost half of the name.
+        elif item.get("alone"):
+            if same_person(item.get("other", ""), reference):
                 continue  # One reader and the core's record give the same name.
             # "ACE SEY" on a smudged page is our failure to read, not another person.
             issues.append(unclear("The patient name", item))
@@ -358,16 +388,16 @@ def story(doc):
 
 
 def says_day_care(doc):
-    """Whether this discharge summary calls the treatment day care, for both readers. "Not a day
+    """Whether this discharge summary calls the treatment day care, for each reader. "Not a day
     care case" does not count."""
     if doc["kind"] != "discharge":
-        return False
+        return [False]
     read = [str(item["value"]) for item in doc["observations"].values()]
     texts = [[row["text"] for row in doc["rows"]] + read]
     if "elsewhere" in doc:
         texts.append(doc["elsewhere"])
     texts = [re.sub(NOT_DAY_CARE, " ", " · ".join(text), flags=re.I) for text in texts]
-    return all(re.search(DAY_CARE, text, re.I) for text in texts)
+    return [bool(re.search(DAY_CARE, text, re.I)) for text in texts]
 
 
 def hospital_name(docs):
@@ -415,6 +445,7 @@ def combine(docs, member, prior_bills):
     """Merge all pages of one claim into fields, bill lines, fraud flags and open issues."""
     flags, notes = set(), []
     drop_summary(docs)
+    drop_slips(docs)
     bills, issues = join_bills(docs)
     issues += drop_interim(bills, notes)
     issues += charged_twice(bills)
@@ -427,7 +458,10 @@ def combine(docs, member, prior_bills):
             issues.append(unclear(f"{AMOUNT} for {names}", lines[0]))
         if (bill["total"] or {}).get("alone"):
             issues.append(unclear(TOTAL, bill["total"]))
-        if first := claimed.get(lookalike(key)):
+        first = claimed.get(lookalike(key))
+        if first and bill["doubtful"]:
+            issues.append(f"Check the bill number. It may be claimed already under {prior_bills[first]}")
+        elif first:
             flags.add("duplicate_bill")
             notes.append(f"Invoice already claimed under {prior_bills[first]}")
         if bill.get("contained"):
@@ -440,6 +474,8 @@ def combine(docs, member, prior_bills):
             # Failing to read a row is our problem. It must not become an accusation.
             if "Unreadable bill row" in bill["issues"]:
                 issues.append("Bill rows could not all be read, so check the total")
+            elif one_reader(bill["total"], *bill["lines"]):
+                pass  # Already a question above. One reader alone accuses nobody.
             elif abs(float(line_sum(bill)) - bill["given_back"] - bill["total"]["amount"]) < 1:
                 pass  # The rows less the printed discount make the total. An officer checks it.
             else:
@@ -511,6 +547,11 @@ def combine(docs, member, prior_bills):
     if admission and fields["discharge_date"] == admission and not rules_on(admission).day_care:
         issues.append("Verify day care eligibility under 1.1")
 
+    told = [says_day_care(doc) for doc in docs]
+    day_care = [all(readers) for readers in told]
+    if admission and rules_on(admission).day_care and not any(day_care) and any(map(any, told)):
+        issues.append("Check whether this is day care. Only one reader saw the words")
+
     bill_keys = list(bills)
     if member:
         if fields["patient_name"] and same_person(
@@ -549,8 +590,9 @@ def combine(docs, member, prior_bills):
             for item in observations.get(key, [])
         ),
         narrative=" · ".join(map(story, docs)),
-        says_day_care=any(map(says_day_care, docs)),
+        says_day_care=any(day_care),
         times=[time for doc in docs for time in doc.get("times", [])],
+        clocks=[doc["clocks"] for doc in docs if "clocks" in doc],
         hospital=hospital_name(docs),
         bill_keys=bill_keys,
         lines=lines,
