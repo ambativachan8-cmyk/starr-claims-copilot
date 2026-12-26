@@ -342,7 +342,7 @@ def read_value(field, raw):
     if field == "patient_name":
         raw = re.sub(r"[^\w\s.']|_", "", raw)
         raw = re.sub(rf"(?<=\w) +{HEADING}$", "", raw, flags=re.I)
-        if re.search(TABLE_HEADING, raw, re.I) or re.fullmatch(HEADING, raw.strip(), re.I):
+        if re.search(TABLE_HEADING, raw, re.I) or re.match(rf"\s*{HEADING}\b", raw, re.I):
             return None  # The next heading of a table, whose values stand in the row below.
         if expense(raw) != "unknown":
             return None  # A bill row beside a side panel.

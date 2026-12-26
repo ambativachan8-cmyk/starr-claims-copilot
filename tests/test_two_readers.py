@@ -271,6 +271,8 @@ def test_a_garbled_treatment_still_meets_its_waiting_period(monkeypatch):
 
 def test_a_heading_or_an_expense_is_not_a_patient(monkeypatch):
     boxed = swap(SUMMARY, "Name: Example Person\nAge: 61\n", "Patient Age, sex IP number\n")
+    wide = swap(boxed, "Patient Age, sex IP number", "Patient name Age / Sex IP No. Policy No. Bill No.")
+    assert "patient_name" not in two(monkeypatch, wide, wide)["observations"]
     beside = swap(BILL, "Patient: Example Person", "PATIENT Room rent - Deluxe single 2 10,000.00")
     assert "patient_name" not in two(monkeypatch, boxed, boxed)["observations"]
     assert "patient_name" not in two(monkeypatch, beside, beside)["observations"]
