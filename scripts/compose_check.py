@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -121,12 +122,15 @@ def prepare(root):
         )
     (root / "members.json").write_text(json.dumps(members))
     for claim, (_, number, lines, total, _) in CLAIMS.items():
+        # The bill number is T1, T2 and so on. Every bill has its own stay, as real bills do.
+        admitted = date(2026, 6, 15) + 3 * timedelta(int(number[1:]))
+        discharged = admitted + timedelta(2)
         patient = "Example Hospital\n{}Name: Example Person\nAge: 61\n"
         summary = "DISCHARGE SUMMARY\n" + patient.format("")
-        summary += "Diagnosis: Pneumonia\nDate of admission: 2026-06-15\n"
-        summary += "Date of discharge: 2026-06-17"
+        summary += "Diagnosis: Pneumonia\n"
+        summary += f"Date of admission: {admitted}\nDate of discharge: {discharged}"
         bill = "FINAL BILL\n" + patient.format(f"Bill No: {number}\n")
-        bill += "Admitted: 2026-06-15\nDischarged: 2026-06-17\nParticulars Amount\n"
+        bill += f"Admitted: {admitted}\nDischarged: {discharged}\nParticulars Amount\n"
         bill += f"{lines}\nTOTAL {total}"
         images = [scan(summary), scan(bill)] * (20 if claim == "LONG" else 1)
         with pymupdf.open() as document:

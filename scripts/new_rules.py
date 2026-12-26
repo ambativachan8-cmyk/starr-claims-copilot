@@ -67,7 +67,7 @@ CLAIMS = {
     ),
     "SAME-DATE": (
         "day care by its dates, with a bed above the room limit",
-        *("FAMILY", True, "2027-01-08", "2027-01-08"),
+        *("FAMILY", True, "2027-01-09", "2027-01-09"),
         "Diagnosis: Chronic kidney disease\nProcedure: Haemodialysis",
         "Room rent 1 9,000.00 9,000.00\nNursing charges 1,500.00\nPharmacy 4,500.00",
         ("approve", 15000, "daycare"),
